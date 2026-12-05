@@ -27,9 +27,17 @@
                {% if value == 'existing' and not form.can_pick_interface %}title="{% trans 'No interface can take an address' %}"{% endif %}>{{ label }}</label>
       {% endfor %}
     </div>
+    {# Where the address comes from: pills for a VLAN or one prefix (forms.AddIPForm.source). #}
+    <div class="btn-group w-100 mb-3" role="group" aria-label="{% trans 'Address' %}">
+      {% for value, label in form.fields.source.choices %}
+        <input type="radio" class="btn-check" name="source" id="nextip-source-{{ value }}" value="{{ value }}" autocomplete="off"
+               {% if form.source.value == value %}checked{% endif %}>
+        <label class="btn btn-outline-secondary" for="nextip-source-{{ value }}">{{ label }}</label>
+      {% endfor %}
+    </div>
     {% for field in form.visible_fields %}
       {# The pills are above; each mode shows only its own interface field. #}
-      {% if field.name == 'mode' %}
+      {% if field.name == 'mode' or field.name == 'source' %}
       {% elif field.name == 'interface' and form.mode.value != 'existing' %}
       {% elif field.name == 'interface_name' and form.mode.value != 'new' %}
       {% else %}{% render_field field %}{% endif %}
@@ -43,6 +51,8 @@
     {# Keep the other mode's answer, so switching pills back and forth loses nothing. #}
     {% if form.mode.value == 'existing' %}<input type="hidden" name="interface_name" value="{{ form.interface_name.value|default:'' }}">
     {% else %}<input type="hidden" name="interface" value="{{ form.interface.value|default:'' }}">{% endif %}
+    {# The same for the other source's choices. #}
+    {% for name, value in form.other_source_values %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
     {% if form.address_note %}<div class="alert alert-warning py-1 small">{{ form.address_note }}</div>{% endif %}
     <h6 class="mt-3">{% trans "What Add IP will do" %}</h6>
     <table class="table table-sm attr-table mb-0">

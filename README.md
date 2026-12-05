@@ -32,6 +32,8 @@ stands for either.
 - **Picks the address the rule asks for.** From the IP ranges inside the
   VLAN's prefix, or from the prefix when it has no range. Upwards after the
   last used address by default; a rule can count downwards and fill gaps.
+- **Not only VLANs.** The address can also come from one prefix of any VRF,
+  such as a link network with no VLAN.
 - **Works without a rule.** With no rule, the popup lets you pick the
   location, VLAN group and VLAN, each list narrowing the next.
 - **Takes a typed address.** In the popup you can type an address instead.
@@ -144,7 +146,8 @@ so no rule applies everywhere by accident. All fields are described in
    every range in the prefix.
 
 The network, gateway (the address after it) and broadcast address of a
-prefix are never handed out. /31 and /32 prefixes are used in full. The new
+prefix are never handed out. In a /30 (a link network) both hosts are used;
+/31 and /32 prefixes are used in full. The new
 address gets the prefix's mask and VRF.
 
 ## REST API

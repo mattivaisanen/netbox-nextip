@@ -106,9 +106,9 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
         # the object has a primary IPv4 (the popup was opened from an old page).
         plan = None
         unassigned = []
-        if form.vlan and not obj.primary_ip4_id:
-            # Addresses that exist in the VLAN but are not in use: offered as choices for the IP field.
-            unassigned = unassigned_addresses(form.vlan)
+        if (form.vlan or form.prefix) and not obj.primary_ip4_id:
+            # Addresses that exist there but are not in use: offered as choices for the IP field.
+            unassigned = unassigned_addresses(vlan=form.vlan, prefix=form.prefix)
             visible = set(IPAddress.objects.restrict(request.user, 'view').filter(
                 pk__in=[ip.pk for ip in unassigned],
             ).values_list('pk', flat=True))

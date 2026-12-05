@@ -80,8 +80,9 @@ then `oob1`.
 | Skip first / Skip last | More addresses at the start and end of a prefix that are never handed out. Not used for IP ranges. |
 
 The network address, the gateway (the address after it) and the broadcast
-address of a prefix are never handed out, whatever the rule says. /31 and /32
-prefixes are used in full.
+address of a prefix are never handed out, whatever the rule says. A /30 is
+a link network: only its network and broadcast address are kept out, so both
+hosts can be used. /31 and /32 prefixes are used in full.
 
 ## New IP address
 
@@ -119,6 +120,19 @@ At the top, two pills choose where the address goes:
 
 The pill starts at *Existing* when the device has exactly one such
 interface, otherwise at *New*.
+
+A second row of pills chooses where the address comes from:
+
+- **From a VLAN** (the default): the lists below.
+- **From a prefix**: pick the **VRF** (empty is Global) and then the
+  **Prefix**, for an address that has no VLAN, such as a link network, or
+  one that is tied to a VRF. Only active IPv4 prefixes the device may use
+  are listed: those without a scope, or scoped to its location (or one
+  above it), site, site group or region. The address follows the default
+  settings below. The interface's VLAN is left as it is, a new interface
+  gets none, and there is no name suggestion: type the name. A typed
+  address with no prefix picked picks the smallest listed prefix that
+  holds it.
 
 Then:
 

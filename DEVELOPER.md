@@ -136,6 +136,14 @@ object page). The popup's form has `hx-get` back to the same view on every
   `check_address()` accepts one of them as `Suggestion.existing`;
   `assign.prepare_address()` then changes that object instead of creating
   one, and the permission check asks for `change` on it.
+- `source` (the second pills) picks a VLAN (`setup_vlan()`) or one prefix
+  (`setup_prefix()`: VRF, then `plan.available_prefixes()`, which applies
+  prefix scope the way NetBox does for VLANs). The other source's fields are
+  removed from the form and kept as hidden inputs (`other_source_values()`).
+  `plan_for(prefix=...)` uses `default_rule(obj)` with no VLAN
+  (`rule.vlan_id` is None; never read `rule.vlan` then), `suggest(rule,
+  prefix)` and `check_address(text, prefix=...)`; `prepare_interface()`
+  leaves the VLAN alone and `assign()` checks the prefix is still available.
 
 Selects are plain (`no-ts`): TomSelect does not always send a `change` the
 form sees, and the server-built lists are short.

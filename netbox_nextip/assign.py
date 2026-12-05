@@ -28,7 +28,7 @@ from virtualization.models import VMInterface
 
 from . import naming
 from .integrations import change_approval_context
-from .plan import is_device, plan_for
+from .plan import available_prefixes, is_device, plan_for
 
 
 def permissions_for(obj):
@@ -53,8 +53,8 @@ def assign(obj, user, choice=None):
     IPAddress, or None when there is nothing to add. Raises PermissionDenied
     or ValidationError, and writes nothing, when a write is not allowed.
 
-    choice: the Add IP popup's answers (forms.AddIPForm): 'vlan', an
-    optional typed 'ip_address', the chosen 'interface' (existing) or
+    choice: the Add IP popup's answers (forms.AddIPForm): 'vlan' or
+    'prefix' (where the address comes from), an optional typed 'ip_address', the chosen 'interface' (existing) or
     'interface_name' (new), and 'site' and 'role' when the object has
     none. Site and role are saved first, so a rule may match after all.
     """
@@ -69,6 +69,7 @@ def assign(obj, user, choice=None):
         plan = plan_for(
             obj, vlan=choice.get('vlan'), address=choice.get('ip_address') or None,
             interface=choice.get('interface'), interface_name=choice.get('interface_name') or None,
+            prefix=choice.get('prefix'),
         )
         if plan is not None and (plan.problem_text or plan.interface_problem_text):
             # A typed address that is taken, or a chosen interface that can't be used: say why
@@ -80,11 +81,16 @@ def assign(obj, user, choice=None):
                 transaction.set_rollback(True, using=using)
             return None
         # The popup only offers VLANs the object may use; check again on the object as it is saved.
-        if not plan.rule.pk and not plan.rule.vlan_available(obj):
+        if plan.rule.vlan_id and not plan.rule.pk and not plan.rule.vlan_available(obj):
             raise ValidationError(
                 _('VLAN {vlan} is not available to {object}.').format(vlan=plan.rule.vlan, object=obj),
             )
-        message = changelog_message(plan.rule)
+        prefix = choice.get('prefix')
+        if prefix is not None and not available_prefixes(obj).filter(pk=prefix.pk).exists():
+            raise ValidationError(
+                _('Prefix {prefix} is not available to {object}.').format(prefix=prefix, object=obj),
+            )
+        message = changelog_message(plan)
         interface, action = prepare_interface(obj, plan, message)
         ip, ip_action = prepare_address(obj, plan, interface, message)
         if plan.rule.make_primary:
@@ -138,10 +144,13 @@ def fill_in(obj, choice):
     return True
 
 
-def changelog_message(rule):
+def changelog_message(plan):
     """What the change log says about the objects Add IP writes."""
+    rule = plan.rule
     if rule.pk:
         return _('Next IP: rule {rule}').format(rule=rule.name)
+    if not rule.vlan_id:
+        return _('Next IP: prefix {prefix} picked in Add IP').format(prefix=plan.suggestion.prefix)
     return _('Next IP: VLAN {vlan} picked in Add IP (no rule)').format(vlan=rule.vlan)
 
 
@@ -149,7 +158,9 @@ def prepare_interface(obj, plan, message):
     """
     (interface, action): the planned interface with the rule's VLAN as its
     untagged VLAN, and 'add' when it was created, 'change' when it was
-    changed, None when it was fine as it was.
+    changed, None when it was fine as it was. With an address from a prefix
+    (no VLAN), a new interface gets no VLAN and an existing one is left as
+    it is.
     """
     rule = plan.rule
     interface = plan.interface
@@ -160,14 +171,15 @@ def prepare_interface(obj, plan, message):
         else:
             interface = VMInterface(virtual_machine=obj)
         interface.name = plan.interface_name
-    elif interface.untagged_vlan_id == rule.vlan_id:
+    elif not rule.vlan_id or interface.untagged_vlan_id == rule.vlan_id:
         return interface, None
     else:
         action = 'change'
         interface.snapshot()
     interface._changelog_message = message
-    interface.mode = interface.mode or InterfaceModeChoices.MODE_ACCESS
-    interface.untagged_vlan = rule.vlan
+    if rule.vlan_id:
+        interface.mode = interface.mode or InterfaceModeChoices.MODE_ACCESS
+        interface.untagged_vlan = rule.vlan
     interface.full_clean()
     interface.save()
     return interface, action

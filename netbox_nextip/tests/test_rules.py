@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.models import ObjectType
 from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Region, Site
 from extras.models import Tag
-from ipam.models import IPAddress, Prefix, VLAN, VLANGroup
+from ipam.models import IPAddress, Prefix, VLAN, VLANGroup, VRF
 
 from ..assign import assign
 from ..models import IPRule
@@ -178,6 +178,25 @@ class RuleTests(TestCase):
         self.client.post(url, {'popup': '1', 'mode': 'existing', 'interface': eth0.pk})
         other.refresh_from_db()
         self.assertEqual((other.primary_ip4.assigned_object, str(other.primary_ip4.address)), (eth0, '10.1.10.6/24'))
+
+    @override_settings(LOGIN_REQUIRED=True, EXEMPT_VIEW_PERMISSIONS=['*'])
+    def test_address_from_prefix(self):
+        """A link network of a VRF with no VLAN: both /30 hosts are usable and no VLAN is set."""
+        vrf = VRF.objects.create(name='Transit')
+        linknet = Prefix.objects.create(prefix='192.0.2.0/30', vrf=vrf)
+        self.client.force_login(self.user)
+        popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
+        # A typed address picks the prefix that holds it in the chosen VRF.
+        page = self.client.get(popup, {'source': 'prefix', 'vrf': vrf.pk, 'ip_address': '192.0.2.2'})
+        self.assertRegex(page.content.decode(), rf'value="{linknet.pk}"\s+selected')
+
+        url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
+        self.client.post(url, {'popup': '1', 'mode': 'new', 'source': 'prefix', 'vrf': vrf.pk,
+                               'prefix': linknet.pk, 'interface_name': 'uplink'})
+        self.device.refresh_from_db()
+        ip = self.device.primary_ip4
+        self.assertEqual((str(ip.address), ip.vrf, ip.assigned_object.name), ('192.0.2.1/30', vrf, 'uplink'))
+        self.assertIsNone(ip.assigned_object.untagged_vlan)
 
     def test_prepare_uninstall(self):
         """Tag assignments and tags only for IP rules go; the rule and other objects stay."""

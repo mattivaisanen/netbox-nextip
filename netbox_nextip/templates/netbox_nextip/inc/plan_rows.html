@@ -4,7 +4,7 @@
   <th scope="row">{% trans "Rule" %}</th>
   <td>
     {% if plan.rule.pk %}{% if perms.netbox_nextip.view_iprule %}<a href="{{ plan.rule.get_absolute_url }}">{{ plan.rule }}</a>{% else %}{{ plan.rule }}{% endif %}
-    {% elif plan %}<span class="text-muted">{% trans "none, VLAN picked here" %}</span>
+    {% elif plan %}<span class="text-muted">{% if plan.rule.vlan_id %}{% trans "none, VLAN picked here" %}{% else %}{% trans "none, prefix picked here" %}{% endif %}</span>
     {% else %}<span class="text-muted">{% trans "none matches" %}</span>{% endif %}
   </td>
 </tr>

@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
 from dcim.models import DeviceRole, DeviceType, Interface, Location, Region, Site, SiteGroup
-from ipam.models import VLAN, VLANGroup
+from ipam.models import Prefix, VLAN, VLANGroup, VRF
 from netbox.forms import NetBoxModelFilterSetForm, NetBoxModelForm
 from utilities.forms.fields import DynamicModelChoiceField, DynamicModelMultipleChoiceField
 from utilities.forms.rendering import FieldSet
@@ -16,7 +16,7 @@ from . import naming
 from .allocation import containing_prefixes, parse_address
 from .choices import RuleObjectChoices
 from .models import IPRule
-from .plan import available_vlans, is_device, placed, rule_for_vlan, usable_interface
+from .plan import available_prefixes, available_vlans, is_device, placed, rule_for_vlan, usable_interface
 
 
 def _help(field):
@@ -150,8 +150,14 @@ class AddIPForm(forms.Form):
       template (Vlan{vid} by default) and may be edited. name_from keeps
       the suggestion: while the name is the suggestion, it follows the
       VLAN; a name the user typed stays.
+
+    A second row of pills chooses where the address comes from (source):
+    a VLAN, as above, or one prefix (VRF, then prefix), such as a link
+    network with no VLAN. From a prefix, the interface's VLAN is left alone
+    and a new interface's name is typed.
     """
     NEW, EXISTING = 'new', 'existing'
+    FROM_VLAN, FROM_PREFIX = 'vlan', 'prefix'
 
     # In the order the popup shows them: each narrows down the ones below.
     role = forms.ModelChoiceField(queryset=DeviceRole.objects.none(), required=False, label=_('Role'))
@@ -161,6 +167,14 @@ class AddIPForm(forms.Form):
         widget=forms.RadioSelect, label=_('Interface'),
     )
     interface = forms.ModelChoiceField(queryset=Interface.objects.none(), required=False, label=_('Interface'))
+    source = forms.ChoiceField(
+        choices=((FROM_VLAN, _('From a VLAN')), (FROM_PREFIX, _('From a prefix'))), required=False,
+        widget=forms.RadioSelect, label=_('Address'),
+    )
+    vrf = forms.ModelChoiceField(
+        queryset=VRF.objects.none(), required=False, label=_('VRF'), empty_label=_('Global'),
+    )
+    prefix = forms.ModelChoiceField(queryset=Prefix.objects.none(), required=False, label=_('Prefix'))
     location = forms.ModelChoiceField(queryset=Location.objects.none(), required=False, label=_('Location'))
     vlan_group = forms.ModelChoiceField(queryset=VLANGroup.objects.none(), required=False, label=_('VLAN group'))
     vlan = forms.ModelChoiceField(queryset=VLAN.objects.none(), required=False, label=_('VLAN'))
@@ -171,7 +185,7 @@ class AddIPForm(forms.Form):
     name_from = forms.CharField(required=False, widget=forms.HiddenInput)
     ip_address = forms.CharField(
         required=False, label=_('IP address'),
-        help_text=_('Optional. Empty: the next free address. Typed alone, the VLAN follows from its prefix.'),
+        help_text=_('Optional. Empty: the next free address. Typed alone, the VLAN or prefix follows from it.'),
     )
     ip_from = forms.CharField(required=False, widget=forms.HiddenInput)
 
@@ -184,7 +198,8 @@ class AddIPForm(forms.Form):
             field.widget.attrs['class'] = 'form-select no-ts'
         self.fields['ip_address'].widget.attrs.update({'class': 'form-control', 'placeholder': _('next free')})
         self.fields['interface_name'].widget.attrs['class'] = 'form-control'
-        self.fields['mode'].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
+        for name in ('mode', 'source'):
+            self.fields[name].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
         self.address = (self.data.get('ip_address') or '').strip() or None
         self.address_note = None  # why the typed address could not set the VLAN
 
@@ -201,21 +216,38 @@ class AddIPForm(forms.Form):
 
         # Where the object will be once Add IP saves the site: the preview plans for this.
         self.target = placed(obj, site)
-        # The same, at the location picked as filter: the VLANs on offer.
-        self.probe = placed(obj, site)
-        if is_device(obj) and obj.location_id:
+        self.mode, self.interface = self.choose_interface(user)
+
+        # Where the address comes from: a VLAN (the default), or one prefix of some VRF.
+        self.source = self.data.get('source')
+        if self.source not in (self.FROM_VLAN, self.FROM_PREFIX):
+            self.source = self.data['source'] = self.FROM_VLAN
+        if self.source == self.FROM_PREFIX:
+            for name in ('location', 'vlan_group', 'vlan'):
+                self.fields.pop(name, None)
+            self.vlan = None
+            self.prefix = self.setup_prefix(user, site)
+        else:
+            del self.fields['vrf'], self.fields['prefix']
+            self.prefix = None
+            self.setup_vlan(user, site)
+        self.suggest_interface_name()
+
+    def setup_vlan(self, user, site):
+        """The location, VLAN group and VLAN lists, and self.vlan: the address comes from a VLAN."""
+        # The object at the location picked as filter: the VLANs on offer.
+        self.probe = placed(self.obj, site)
+        if is_device(self.obj) and self.obj.location_id:
             locations = Location.objects.restrict(user, 'view').filter(
-                pk__in=obj.location.get_ancestors(include_self=True).values('pk'),
+                pk__in=self.obj.location.get_ancestors(include_self=True).values('pk'),
             )
             self.fields['location'].queryset = locations
             # The device's own location until the user picks another one or none.
-            own = locations.filter(pk=obj.location_id).first()  # None when the user may not view it
+            own = locations.filter(pk=self.obj.location_id).first()  # None when the user may not view it
             self.probe.location = self.choose('location', locations, default=own)
         else:
             # VMs have no location; a device without one has nothing to narrow down.
             del self.fields['location']
-
-        self.mode, self.interface = self.choose_interface(user)
 
         # A VM without a site first needs one picked.
         vlans = available_vlans(self.probe).restrict(user, 'view') if site else VLAN.objects.none()
@@ -246,7 +278,33 @@ class AddIPForm(forms.Form):
         vlans = vlans.select_related('group').order_by('vid')
         self.fields['vlan'].queryset = vlans
         self.vlan = self.choose('vlan', vlans, default=rule_vlan)
-        self.suggest_interface_name()
+
+    def setup_prefix(self, user, site):
+        """
+        The VRF and prefix lists: the address comes from one prefix (a link
+        network, or a prefix of a VRF), with or without a VLAN. Returns the
+        picked prefix. Only prefixes the object may use are offered
+        (plan.available_prefixes()). A typed address with no prefix picked
+        picks the smallest offered prefix that holds it (ip_from as for VLANs).
+        """
+        vrfs = VRF.objects.restrict(user, 'view').order_by('name')
+        self.fields['vrf'].queryset = vrfs
+        vrf = self.pick('vrf', vrfs)
+        prefixes = available_prefixes(self.target).restrict(user, 'view').filter(vrf=vrf).order_by('prefix')
+        self.fields['prefix'].queryset = prefixes
+        self.fields['prefix'].label_from_instance = prefix_label
+        moved = self.data.get('ip_from') and self.data['ip_from'] != self.address
+        if self.address and (moved or not self.pick('prefix', prefixes)):
+            address = parse_address(self.address)
+            holding = [prefix for prefix in prefixes if address is not None and address in prefix.prefix]
+            if holding:
+                smallest = max(holding, key=lambda prefix: prefix.prefix.prefixlen)
+                self.data.update(prefix=str(smallest.pk), ip_from=self.address)
+            else:
+                self.address_note = _('No prefix offered here holds {address}; pick the prefix.').format(
+                    address=self.address,
+                )
+        return self.pick('prefix', prefixes)
 
     def choose_interface(self, user):
         """
@@ -274,24 +332,38 @@ class AddIPForm(forms.Form):
     def suggest_interface_name(self):
         """
         New interface: fill in the name from the rule's template for the
-        picked VLAN, unless the user typed a name of their own.
+        picked VLAN, unless the user typed a name of their own. From a
+        prefix there is no template: a suggestion left over is cleared.
         """
-        if self.mode != self.NEW or self.vlan is None:
+        if self.mode != self.NEW:
             return
         typed = (self.data.get('interface_name') or '').strip()
         if typed and typed != self.data.get('name_from'):
             return  # the user's own name stays
+        if self.source == self.FROM_PREFIX:
+            self.data.update(interface_name='', name_from='')
+            return
+        if self.vlan is None:
+            return
         rule = rule_for_vlan(self.target, self.vlan)
         existing = set(self.obj.interfaces.values_list('name', flat=True))
         # A rule whose template fails today's checks suggests nothing; the user types the name.
         suggested = None if naming.check_interface_name(rule.interface_name) else naming.interface_name(rule, existing)
         self.data.update(interface_name=suggested or '', name_from=suggested or '')
 
+    def other_source_values(self):
+        """
+        (name, value) of the other source's choices, which the popup keeps
+        as hidden inputs, so switching between VLAN and prefix loses nothing.
+        """
+        names = ('location', 'vlan_group', 'vlan', 'vrf', 'prefix')
+        return [(name, self.data[name]) for name in names if name not in self.fields and self.data.get(name)]
+
     def interface_choice(self):
-        """The interface the popup chose, as keyword arguments for plan.plan_for()."""
+        """The interface and prefix the popup chose, as keyword arguments for plan.plan_for()."""
         if self.mode == self.EXISTING:
-            return {'interface': self.interface}
-        return {'interface_name': (self.data.get('interface_name') or '').strip() or None}
+            return {'interface': self.interface, 'prefix': self.prefix}
+        return {'interface_name': (self.data.get('interface_name') or '').strip() or None, 'prefix': self.prefix}
 
     def vlan_from_address(self, vlans):
         """
@@ -352,16 +424,20 @@ class AddIPForm(forms.Form):
         ]
         if self.mode == self.EXISTING and self.interface is None:
             names.append('interface')
-        if self.vlan is None:
+        if self.source == self.FROM_PREFIX:
+            if self.prefix is None:
+                names.append('prefix')
+        elif self.vlan is None:
             names.append('vlan')
-        elif self.mode == self.NEW and not (self.data.get('interface_name') or '').strip():
+        if (self.vlan or self.prefix) and self.mode == self.NEW and not (self.data.get('interface_name') or '').strip():
             names.append('interface_name')
         return [str(self.fields[name].label) for name in names]
 
     def clean(self):
         data = super().clean()
         if self.confirm:
-            needed = ['site', 'role', 'vlan', 'interface' if self.mode == self.EXISTING else 'interface_name']
+            needed = ['site', 'role', 'vlan' if self.source == self.FROM_VLAN else 'prefix']
+            needed.append('interface' if self.mode == self.EXISTING else 'interface_name')
             for name in needed:
                 if name in self.fields and not data.get(name):
                     self.add_error(name, _('Required.'))
@@ -386,6 +462,14 @@ def interface_label(interface):
     if interface.untagged_vlan_id:
         return f'{interface.name} (VLAN {interface.untagged_vlan.vid})'
     return interface.name
+
+
+def prefix_label(prefix):
+    """A prefix in the popup's list: '10.0.0.0/30 (VLAN 100, uplink)'."""
+    notes = [f'VLAN {prefix.vlan.vid}'] if prefix.vlan_id else []
+    if prefix.description:
+        notes.append(prefix.description)
+    return f'{prefix.prefix} ({", ".join(notes)})' if notes else str(prefix.prefix)
 
 
 def possible_sites(vm):

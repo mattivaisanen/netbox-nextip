@@ -19,12 +19,17 @@ New:
   but are not in use (active or reserved, on no interface, not a NAT outside
   address). Add IP assigns that address instead of creating a new one, and
   gives it the rule's status.
+- The popup can take the address from a prefix instead of a VLAN (*From a
+  prefix*: VRF, then prefix), for link networks and VRF prefixes with no
+  VLAN. The interface's VLAN is then left alone.
 
 Changed:
 
 - The *Next IP* card on device and VM pages is gone. *Add IP address* in
   the button bar now opens the popup, which shows what the rule would do,
   and shows while the device has no primary IPv4.
+- In a /30 both hosts can be handed out; only network and broadcast are
+  kept out (before: the first host too, as a gateway).
 
 Fixed:
 
