@@ -38,7 +38,6 @@ from netbox.context import current_request
 from utilities.exceptions import AbortRequest
 from utilities.forms.fields import DynamicModelChoiceField
 from utilities.forms.rendering import FieldSet, TabbedGroups
-from utilities.forms.utils import get_field_value
 
 from . import naming
 from .allocation import containing_prefixes, parse_address, suggest
@@ -135,7 +134,7 @@ class IPSectionMixin(forms.Form):
         next free address, both as the rule for the new object will make
         them (plan.rule_for_vlan()). Only hints; add_ip() plans again.
         """
-        vlan_id = get_field_value(self, 'nextip_vlan')
+        vlan_id = self.value('nextip_vlan')
         vlan = VLAN.objects.filter(pk=vlan_id).first() if str(vlan_id or '').isdigit() else None
         if vlan is None:
             return
@@ -146,24 +145,26 @@ class IPSectionMixin(forms.Form):
             self.nextip_name_template = rule.interface_name
             # Don't suggest a name the device type's own interfaces will take.
             suggested = naming.interface_name(rule, set(self.template_names())) or ''
-            typed = (get_field_value(self, 'nextip_interface_name') or '').strip()
+            typed = (self.value('nextip_interface_name') or '').strip()
+            # Only while the form is open (htmx redraw): a submitted name is what the user saw and stays.
             # A name filled in for another VLAN follows the new one; a name of the user's own stays.
-            if not typed or made_by(rule.interface_name, typed):
-                self.set_value('nextip_interface_name', suggested)
+            if not self.is_bound and (not typed or made_by(rule.interface_name, typed)):
+                self.initial['nextip_interface_name'] = suggested
         suggestion = suggest(rule)
         if not suggestion.problem:
             self.fields['nextip_ip_address'].widget.attrs['placeholder'] = _('{address} (Suggested)').format(
                 address=suggestion.address,
             )
 
-    def set_value(self, name, value):
-        """Show value in field name: in the submitted data of a bound form, else as its initial value."""
-        if not self.is_bound:
-            self.initial[name] = value
-            return
-        if not getattr(self.data, '_mutable', True):
-            self.data = self.data.copy()
-        self.data[self.add_prefix(name)] = value
+    def value(self, name):
+        """
+        The raw value of field name so far: submitted (bound form) or initial
+        (the htmx redraw passes the form's values as initial ones). NetBox's
+        get_field_value() skips submitted values of plain text fields.
+        """
+        if self.is_bound:
+            return self.data.get(self.add_prefix(name))
+        return self.initial.get(name)
 
     def probe(self):
         """
@@ -173,7 +174,7 @@ class IPSectionMixin(forms.Form):
         probe = copy.copy(self.instance)
         for name in RULE_FIELDS:
             if name in self.fields:
-                value = get_field_value(self, name)
+                value = self.value(name)
                 setattr(probe, f'{name}_id', int(value) if str(value or '').isdigit() else None)
         return probe
 
@@ -181,7 +182,7 @@ class IPSectionMixin(forms.Form):
         """The interface names the chosen device type will create (none for a VM)."""
         if 'device_type' not in self.fields:
             return []
-        device_type = get_field_value(self, 'device_type')
+        device_type = self.value('device_type')
         if not str(device_type or '').isdigit():
             return []
         return InterfaceTemplate.objects.filter(device_type_id=device_type).values_list('name', flat=True)
