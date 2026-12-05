@@ -16,8 +16,9 @@ How the plugin works and why, for anyone changing it.
 | `integrations.py` | Optional plugins. `has_change_approval()` checks `apps.is_installed()`; netbox-change-approval's `batch_scope` is imported only when it is enabled. |
 | `management/commands/prepare_nextip_uninstall.py` | Before removing the plugin: deletes NetBox's rows about IP rules and takes the IP rule object type off tags, custom fields, permissions and the like. |
 | `template_content.py`, `templates/.../inc/add_ip_button.html` | *Add IP address* in the button bar (`buttons()`) while there is no primary IPv4; opens the popup. |
+| `create_form.py`, `templates/.../device_edit.html` | The *IP Address* section of NetBox's device and VM create forms. `install()` (from `NextIPConfig.ready()`) swaps `DeviceEditView.form` / `VirtualMachineEditView.form` for subclasses with `IPSectionMixin`, because NetBox has no hook for fields in core forms. After the form saves the object, `add_ip()` calls `assign()`; any failure raises `AbortRequest`, so NetBox rolls back the create. |
 | `views.py`, `urls.py`, `templates/.../add_ip_popup.html` | `AddIPView` (the button's POST), `AddIPPopupView` (the popup) and the rule views. |
-| `forms.py`, `filtersets.py`, `tables.py`, `navigation.py`, `api/` | The rule UI and REST API, in the usual NetBox shape. |
+| `forms.py`, `filtersets.py`, `tables.py`, `navigation.py`, `api/` | The rule UI and REST API, in the usual NetBox shape. `api/` also has `UnassignedAddressViewSet`, the create form's list of unused addresses. |
 
 Everything a rule decides is a field on the rule, so there are no
 `PLUGINS_CONFIG` settings.

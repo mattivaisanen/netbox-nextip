@@ -24,6 +24,13 @@ New:
 - The popup can take the address from a prefix instead of a VLAN (*Prefix /
   VRF*: VRF, then prefix), for link networks and VRF prefixes with no
   VLAN. The interface's VLAN is then left alone.
+- NetBox's *Add device* and *Add virtual machine* forms have an *IP
+  Address* section that adds the address as soon as the object is created,
+  with the same rules and checks as Add IP. Interface: new (name empty: the
+  rule's template) or, for devices, one from the device type's interface
+  templates. Address: next free, typed, or an existing unused one
+  (`/api/plugins/nextip/unassigned-addresses/`). When the address can't be
+  added, nothing is created.
 
 Changed:
 

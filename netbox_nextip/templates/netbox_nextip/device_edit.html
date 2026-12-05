@@ -1,0 +1,25 @@
+{% extends 'dcim/device_edit.html' %}
+{% load form_helpers %}
+
+{% comment %}
+  NetBox's device form with the IP Address section (create_form.py). The core
+  template lists its groups by hand, so the section is drawn after them and
+  moved up to sit after Management, where the primary IP lives on edit.
+{% endcomment %}
+{% block form %}
+  {{ block.super }}
+  {% if form.nextip_fieldset %}
+    {% render_fieldset form form.nextip_fieldset %}
+    <script>
+      (function () {
+        const section = document.getElementById('nextip-section');
+        const after = document.getElementById('id_config_template')?.closest('.field-group');
+        if (section && after) {
+          // The core groups are spaced with my-5; match them.
+          section.classList.replace('mb-5', 'my-5');
+          after.after(section);
+        }
+      })();
+    </script>
+  {% endif %}
+{% endblock %}

@@ -29,9 +29,11 @@ class NextIPConfig(PluginConfig):
 
     def ready(self):
         super().ready()
-        from . import signals
+        from . import create_form, signals
 
         signals.connect()
+        # The IP Address section of NetBox's device and VM create forms.
+        create_form.install()
 
 
 config = NextIPConfig
