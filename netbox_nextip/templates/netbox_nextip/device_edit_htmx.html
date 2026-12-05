@@ -1,0 +1,10 @@
+{% load form_helpers %}
+{% comment %}
+  The device form's htmx partial: the IP Address section, redrawn when its VLAN
+  changes (create_form.py). Anything else gets NetBox's own partial.
+{% endcomment %}
+{% if form.nextip_fieldset %}
+  {% render_fieldset form form.nextip_fieldset %}
+{% else %}
+  {% include 'htmx/form.html' %}
+{% endif %}

@@ -14,11 +14,7 @@
       (function () {
         const section = document.getElementById('nextip-section');
         const after = document.getElementById('id_config_template')?.closest('.field-group');
-        if (section && after) {
-          // The core groups are spaced with my-5; match them.
-          section.classList.replace('mb-5', 'my-5');
-          after.after(section);
-        }
+        if (section && after) after.after(section);
       })();
     </script>
   {% endif %}

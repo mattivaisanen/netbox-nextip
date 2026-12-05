@@ -20,11 +20,11 @@ stands for either.
   existing interface of the device, or a new one whose suggested name
   (`Vlan{vid}`) you can edit.
 - **IP address while creating.** NetBox's own *Add device* and *Add virtual
-  machine* forms get an *IP Address* section: tick *Add IP address*, choose
-  a new interface or (devices) one the device type creates, the VLAN (empty:
-  the rule's) and the address (empty: the next free one, typed, or an
-  existing unused one). If the address can't be added, the device is not
-  created and the form says why.
+  machine* forms get an *IP Address* section. Pick the VLAN (empty: no
+  address); the new interface's name (`Vlan{vid}`) and the suggested
+  address are filled in from it. Or pick an interface the device type
+  creates, type the address, or pick an existing unused one. If the address
+  can't be added, the device is not created and the form says why.
 - **Uses or creates the interface.** A device with exactly one interface gets
   the address on it, unless that interface is in another VLAN or is a trunk.
   Otherwise a new interface is created from the rule's name template, with

@@ -11,16 +11,20 @@ The section asks the same as the Add IP popup and hands its answers to
 assign.assign() once the object is saved, so the IP rules, address checks,
 change log and change approval batch are exactly those of Add IP:
 
-- Interface: a new one (name empty: as the rule says, Vlan{vid} by
-  default) or, for a device, one its device type's interface templates
-  create.
-- VLAN: empty means the VLAN of the IP rule that matches the new object.
-- Address: empty means the next free one; or one typed; or an existing
-  address of the VLAN that is not in use.
+- VLAN first; empty (and nothing else filled in) means no address.
+- Interface: a new one, its name filled in from the VLAN by the rule
+  (Vlan{vid} by default) and editable, or, for a device, one its device
+  type's interface templates create.
+- Address: empty means the next free one (shown as "(Suggested)"); or one
+  typed; or an existing address of the VLAN that is not in use.
 
 When the address can't be added, the object is not created either: the
 form comes back with the reason.
 """
+import copy
+import re
+import string
+
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
@@ -34,20 +38,24 @@ from netbox.context import current_request
 from utilities.exceptions import AbortRequest
 from utilities.forms.fields import DynamicModelChoiceField
 from utilities.forms.rendering import FieldSet, TabbedGroups
+from utilities.forms.utils import get_field_value
 
 from . import naming
-from .allocation import containing_prefixes, parse_address
+from .allocation import containing_prefixes, parse_address, suggest
 from .assign import assign, permissions_for
 from .models import IPRule
-from .plan import is_device, rule_for_vlan
+from .plan import default_rule, is_device, rule_for_vlan
 
 # Every field of the section; prefixed so they never clash with NetBox's own.
 FIELDS = (
-    'nextip_add', 'nextip_interface_name', 'nextip_interface_template', 'nextip_vlan',
+    'nextip_vlan', 'nextip_interface_name', 'nextip_interface_template',
     'nextip_ip_address', 'nextip_existing_ip',
 )
-# The fields whose value means "add an address" (all but the checkbox).
-ANSWERS = FIELDS[1:]
+# The fields whose value means "add an address". Not the interface name: it is filled in from the VLAN
+# and may be left over after the VLAN is cleared.
+ANSWERS = ('nextip_vlan', 'nextip_interface_template', 'nextip_ip_address', 'nextip_existing_ip')
+# The new object's fields an IP rule matches on: copied onto a probe to find the rule while the form is open.
+RULE_FIELDS = ('site', 'location', 'role', 'device_type', 'cluster')
 
 
 class IPSectionMixin(forms.Form):
@@ -55,38 +63,31 @@ class IPSectionMixin(forms.Form):
     The section's fields, mixed into NetBox's DeviceForm or
     VirtualMachineForm by with_ip_section(). nextip_fieldset is the
     section for the template, None when it is not shown.
+
+    Picking the VLAN redraws the section (htmx, like NetBox's own
+    dependent fields): the new interface's name is filled in from the rule
+    (Vlan{vid} by default) and the address field shows the next free
+    address as "10.0.0.4 (Suggested)". A name the user typed stays.
     """
-    nextip_add = forms.BooleanField(
-        required=False, label=_lazy('Add IP address'),
-        help_text=_lazy('Add an IP address once created, as Add IP would, and make it the primary IP.'),
-    )
-    nextip_interface_name = forms.CharField(
-        required=False, max_length=64, label=_lazy('Interface name'),
-        help_text=_lazy('Empty: as the IP rule says (Vlan{vid} by default).'),
-    )
-    nextip_interface_template = DynamicModelChoiceField(
-        queryset=InterfaceTemplate.objects.all(), required=False, label=_lazy('Interface'),
-        query_params={'device_type_id': '$device_type'},
-        help_text=_lazy('One of the interfaces the device type creates.'),
-    )
     nextip_vlan = DynamicModelChoiceField(
         queryset=VLAN.objects.all(), required=False, label=_lazy('VLAN'),
         query_params={'available_at_site': '$site'},
-        help_text=_lazy('Empty: the VLAN of the IP rule that matches.'),
     )
-    nextip_ip_address = forms.CharField(
-        required=False, label=_lazy('IP address'),
-        help_text=_lazy('Empty: the next free address of the VLAN.'),
+    nextip_interface_name = forms.CharField(required=False, max_length=64, label=_lazy('Interface name'))
+    nextip_interface_template = DynamicModelChoiceField(
+        queryset=InterfaceTemplate.objects.all(), required=False, label=_lazy('Interface'),
+        query_params={'device_type_id': '$device_type'},
     )
+    nextip_ip_address = forms.CharField(required=False, label=_lazy('IP address'))
     nextip_existing_ip = DynamicModelChoiceField(
         queryset=IPAddress.objects.all(), required=False, label=_lazy('IP address'),
         query_params={'vlan_id': '$nextip_vlan'},
-        help_text=_lazy('Addresses that exist in the VLAN but are not in use. Pick the VLAN first.'),
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.nextip_fieldset = None
+        self.nextip_name_template = None   # the rule's interface name template, once a VLAN is picked
         request = current_request.get()
         user = getattr(request, 'user', None)
         if self.instance.pk or user is None or not user.has_perms(permissions_for(self.instance)):
@@ -95,8 +96,11 @@ class IPSectionMixin(forms.Form):
                 del self.fields[name]
             return
 
-        self.fields['nextip_ip_address'].widget.attrs['placeholder'] = _('next free')
-        self.fields['nextip_interface_name'].widget.attrs['placeholder'] = 'Vlan{vid}'
+        # Picking the VLAN redraws only this section (NetBox's partial htmx swap of a fieldset).
+        self.fields['nextip_vlan'].widget.attrs.update({
+            'hx-get': '.', 'hx-include': '#form_fields', 'hx-target': '#nextip-section',
+            'hx-select': '#nextip-section', 'hx-swap': 'outerHTML',
+        })
         # Unused addresses come from the plugin's API (api.views.UnassignedAddressViewSet), not NetBox's list.
         self.fields['nextip_existing_ip'].widget.attrs['data-url'] = reverse(
             'plugins-api:netbox_nextip-api:unassigned-address-list',
@@ -116,13 +120,71 @@ class IPSectionMixin(forms.Form):
             FieldSet('nextip_existing_ip', name=_('Existing address')),
         )
         self.nextip_fieldset = FieldSet(
-            'nextip_add', interface, 'nextip_vlan', address, name=_('IP Address'), html_id='nextip-section',
+            'nextip_vlan', interface, address, name=_('IP Address'), html_id='nextip-section',
         )
         # A form shown again after an error opens the tabs that were filled in (NetBox picks the tab
         # from the initial values).
         for name in ('nextip_interface_template', 'nextip_existing_ip'):
             if self.data.get(self.add_prefix(name)):
                 self.initial[name] = self.data[self.add_prefix(name)]
+        self.suggest_from_vlan()
+
+    def suggest_from_vlan(self):
+        """
+        With a VLAN picked: fill in the new interface's name and show the
+        next free address, both as the rule for the new object will make
+        them (plan.rule_for_vlan()). Only hints; add_ip() plans again.
+        """
+        vlan_id = get_field_value(self, 'nextip_vlan')
+        vlan = VLAN.objects.filter(pk=vlan_id).first() if str(vlan_id or '').isdigit() else None
+        if vlan is None:
+            return
+        probe = self.probe()
+        # Rules need the site to match (NetBox finds a device's VLANs through it); until then, the defaults.
+        rule = rule_for_vlan(probe, vlan) if probe.site_id else default_rule(probe, vlan)
+        if not naming.check_interface_name(rule.interface_name):
+            self.nextip_name_template = rule.interface_name
+            # Don't suggest a name the device type's own interfaces will take.
+            suggested = naming.interface_name(rule, set(self.template_names())) or ''
+            typed = (get_field_value(self, 'nextip_interface_name') or '').strip()
+            # A name filled in for another VLAN follows the new one; a name of the user's own stays.
+            if not typed or made_by(rule.interface_name, typed):
+                self.set_value('nextip_interface_name', suggested)
+        suggestion = suggest(rule)
+        if not suggestion.problem:
+            self.fields['nextip_ip_address'].widget.attrs['placeholder'] = _('{address} (Suggested)').format(
+                address=suggestion.address,
+            )
+
+    def set_value(self, name, value):
+        """Show value in field name: in the submitted data of a bound form, else as its initial value."""
+        if not self.is_bound:
+            self.initial[name] = value
+            return
+        if not getattr(self.data, '_mutable', True):
+            self.data = self.data.copy()
+        self.data[self.add_prefix(name)] = value
+
+    def probe(self):
+        """
+        An unsaved copy of the new object with the fields picked so far that
+        IP rules match on, to find its rule before it exists.
+        """
+        probe = copy.copy(self.instance)
+        for name in RULE_FIELDS:
+            if name in self.fields:
+                value = get_field_value(self, name)
+                setattr(probe, f'{name}_id', int(value) if str(value or '').isdigit() else None)
+        return probe
+
+    def template_names(self):
+        """The interface names the chosen device type will create (none for a VM)."""
+        if 'device_type' not in self.fields:
+            return []
+        device_type = get_field_value(self, 'device_type')
+        if not str(device_type or '').isdigit():
+            return []
+        return InterfaceTemplate.objects.filter(device_type_id=device_type).values_list('name', flat=True)
 
     def clean(self):
         # NetBox's device form's clean() returns nothing, so read cleaned_data instead.
@@ -130,11 +192,12 @@ class IPSectionMixin(forms.Form):
         data = self.cleaned_data
         if self.nextip_fieldset is None:
             return data
-        filled = [name for name in ANSWERS if data.get(name)]
-        if filled and not data.get('nextip_add'):
-            self.add_error('nextip_add', _('Tick this to add the address, or clear the IP address fields.'))
         if data.get('nextip_interface_name') and data.get('nextip_interface_template'):
-            self.add_error('nextip_interface_template', _('Choose a new or an existing interface, not both.'))
+            # The name was filled in from the VLAN: an existing interface picked wins over it.
+            if made_by(self.nextip_name_template, data['nextip_interface_name']):
+                data['nextip_interface_name'] = ''
+            else:
+                self.add_error('nextip_interface_template', _('Choose a new or an existing interface, not both.'))
         if data.get('nextip_ip_address') and data.get('nextip_existing_ip'):
             self.add_error('nextip_existing_ip', _('Type an address or pick an existing one, not both.'))
         template = data.get('nextip_interface_template')
@@ -144,9 +207,25 @@ class IPSectionMixin(forms.Form):
 
     def save(self, *args, **kwargs):
         obj = super().save(*args, **kwargs)
-        if self.nextip_fieldset is not None and self.cleaned_data.get('nextip_add'):
+        # No VLAN and nothing else filled in: no address.
+        if self.nextip_fieldset is not None and any(self.cleaned_data.get(name) for name in ANSWERS):
             add_ip(obj, self.cleaned_data)
         return obj
+
+
+def made_by(template, name):
+    """
+    True when name could have come from the interface name template
+    ('Vlan100' from 'Vlan{vid}'): the section filled it in, the user didn't
+    type it.
+    """
+    if not template:
+        return False
+    pattern = ''.join(
+        re.escape(literal) + ('.+' if field is not None else '')
+        for literal, field, _spec, _conversion in string.Formatter().parse(template)
+    )
+    return re.fullmatch(pattern, name) is not None
 
 
 def add_ip(obj, data):
@@ -260,6 +339,8 @@ def install():
     DeviceEditView.form = with_ip_section(DeviceEditView.form)
     # dcim/device_edit.html lists its fields by hand; this one adds the section to it.
     DeviceEditView.template_name = 'netbox_nextip/device_edit.html'
+    # Picking the VLAN redraws the section with htmx; NetBox's generic partial can't draw the device form.
+    DeviceEditView.htmx_template_name = 'netbox_nextip/device_edit_htmx.html'
     vm_form = VirtualMachineEditView.form
     VirtualMachineEditView.form = type(
         vm_form.__name__, (VirtualMachineSection, IPSectionMixin, vm_form), {'__module__': __name__},
