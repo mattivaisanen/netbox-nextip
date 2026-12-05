@@ -222,14 +222,15 @@ class AddIPForm(forms.Form):
         self.source = self.data.get('source')
         if self.source not in (self.FROM_VLAN, self.FROM_PREFIX):
             self.source = self.data['source'] = self.FROM_VLAN
+        # picked_prefix, not prefix: Form.prefix is Django's field-name prefix.
         if self.source == self.FROM_PREFIX:
             for name in ('location', 'vlan_group', 'vlan'):
                 self.fields.pop(name, None)
             self.vlan = None
-            self.prefix = self.setup_prefix(user, site)
+            self.picked_prefix = self.setup_prefix(user, site)
         else:
             del self.fields['vrf'], self.fields['prefix']
-            self.prefix = None
+            self.picked_prefix = None
             self.setup_vlan(user, site)
         self.suggest_interface_name()
 
@@ -362,8 +363,8 @@ class AddIPForm(forms.Form):
     def interface_choice(self):
         """The interface and prefix the popup chose, as keyword arguments for plan.plan_for()."""
         if self.mode == self.EXISTING:
-            return {'interface': self.interface, 'prefix': self.prefix}
-        return {'interface_name': (self.data.get('interface_name') or '').strip() or None, 'prefix': self.prefix}
+            return {'interface': self.interface, 'prefix': self.picked_prefix}
+        return {'interface_name': (self.data.get('interface_name') or '').strip() or None, 'prefix': self.picked_prefix}
 
     def vlan_from_address(self, vlans):
         """
@@ -425,11 +426,12 @@ class AddIPForm(forms.Form):
         if self.mode == self.EXISTING and self.interface is None:
             names.append('interface')
         if self.source == self.FROM_PREFIX:
-            if self.prefix is None:
+            if self.picked_prefix is None:
                 names.append('prefix')
         elif self.vlan is None:
             names.append('vlan')
-        if (self.vlan or self.prefix) and self.mode == self.NEW and not (self.data.get('interface_name') or '').strip():
+        typed_name = (self.data.get('interface_name') or '').strip()
+        if (self.vlan or self.picked_prefix) and self.mode == self.NEW and not typed_name:
             names.append('interface_name')
         return [str(self.fields[name].label) for name in names]
 
