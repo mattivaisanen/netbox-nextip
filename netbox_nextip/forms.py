@@ -180,12 +180,12 @@ class AddIPForm(forms.Form):
     vlan = forms.ModelChoiceField(queryset=VLAN.objects.none(), required=False, label=_('VLAN'))
     interface_name = forms.CharField(
         required=False, max_length=64, label=_('Interface name'),
-        help_text=_('Suggested from the VLAN; edit it if you like.'),
+        help_text=_('Suggested from the VLAN.'),
     )
     name_from = forms.CharField(required=False, widget=forms.HiddenInput)
     ip_address = forms.CharField(
         required=False, label=_('IP address'),
-        help_text=_('Optional. Empty: the next free address. Typed alone, the VLAN or prefix follows from it.'),
+        help_text=_('Empty: the suggested address.'),
     )
     ip_from = forms.CharField(required=False, widget=forms.HiddenInput)
 

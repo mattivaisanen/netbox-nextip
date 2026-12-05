@@ -118,7 +118,7 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
             plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
             if plan.address and not form.address:
                 # Show the suggested address in the empty field; typing over it picks another one.
-                form.fields['ip_address'].widget.attrs['placeholder'] = _('{address} (next free)').format(
+                form.fields['ip_address'].widget.attrs['placeholder'] = _('{address} (Suggested)').format(
                     address=plan.address,
                 )
         add_url, popup_url = urls_for(obj)
