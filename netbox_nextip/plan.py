@@ -6,10 +6,13 @@ assign.py. Reads only.
 The interface: a device or VM with exactly one interface gets the address
 there, when it can take the rule's VLAN without losing its own (see
 takes_vlan()). Otherwise a new interface named by the rule's template (or
-the existing one with that name).
+the existing one with that name). The Add IP popup can choose instead: an
+existing interface, or a new one with a name of the user's own.
 """
 import copy
 from dataclasses import dataclass
+
+from django.utils.translation import gettext_lazy as _
 
 from dcim.choices import InterfaceModeChoices
 from ipam.models import IPRange, Prefix, VLAN
@@ -22,6 +25,15 @@ from .models import IPRule
 NO_NAME = 'no-name'                # every {n} name is in use
 INTERFACE_IN_USE = 'in-use'        # the named interface is in another VLAN, a trunk, disabled or a LAG member
 BAD_TEMPLATE = 'bad-template'      # the rule's name templates fail today's checks (saved before them)
+NAME_TAKEN = 'name-taken'          # the new interface's name (typed in the popup) is in use
+INTERFACE_GONE = 'gone'            # the interface picked in the popup was deleted
+
+# Interface problems, in words: Add IP refuses with these when the popup chose the interface.
+INTERFACE_PROBLEMS = {
+    INTERFACE_IN_USE: _('the interface is in another VLAN, a trunk, disabled or a LAG member'),
+    NAME_TAKEN: _('an interface with that name exists already; pick it under "Existing interface"'),
+    INTERFACE_GONE: _('the interface was deleted in the meantime'),
+}
 
 
 @dataclass
@@ -41,27 +53,49 @@ class Plan:
         """Why a typed address can't be used, in words; None for other problems."""
         return TYPED_PROBLEMS.get(self.problem)
 
+    @property
+    def interface_problem_text(self):
+        """Why the chosen interface can't be used, in words; None for other problems."""
+        return INTERFACE_PROBLEMS.get(self.problem)
 
-def plan_for(obj, vlan=None, address=None):
+
+def plan_for(obj, vlan=None, address=None, interface=None, interface_name=None):
     """
     The Plan for a device or VM, or None when it has a primary IPv4 or no
     rule matches. With vlan (picked in the Add IP popup), the matching rule
     is used when it has that VLAN, otherwise the default rule for that VLAN
     (default_rule()). With address (typed in the popup), that address is
     checked and used instead of the next free one.
+
+    The popup may also choose the interface: interface, an existing one of
+    obj (looked up again, so a stale copy is never written), or
+    interface_name, the name of a new one. Without either, the rule decides.
     """
     if obj.primary_ip4_id:
         return None
-    rule = IPRule.for_object(obj)
-    if vlan is not None and (rule is None or rule.vlan_id != vlan.pk):
-        rule = default_rule(obj, vlan)
+    rule = rule_for_vlan(obj, vlan) if vlan is not None else IPRule.for_object(obj)
     if rule is None:
         return None
     interfaces = {interface.name: interface for interface in obj.interfaces.all()}
     suggestion = check_address(rule.vlan, address) if address else suggest(rule)
-    if naming.check_interface_name(rule.interface_name) or naming.check_dns_name(rule.dns_name):
+    chosen = interface is not None or bool(interface_name)
+    # A chosen interface makes the rule's interface name template unused; the DNS one still counts.
+    if (not chosen and naming.check_interface_name(rule.interface_name)) or naming.check_dns_name(rule.dns_name):
         # A rule saved before the template checks got stricter: say so rather than make a junk name.
         return Plan(rule, None, suggestion=suggestion, problem=BAD_TEMPLATE)
+
+    if interface is not None:
+        # An existing interface, picked in the popup.
+        current = next((found for found in interfaces.values() if found.pk == interface.pk), None)
+        if current is None:
+            return Plan(rule, interface.name, suggestion=suggestion, problem=INTERFACE_GONE)
+        problem = suggestion.problem if takes_vlan(current, rule.vlan_id) else INTERFACE_IN_USE
+        return Plan(rule, current.name, interface=current, suggestion=suggestion, problem=problem)
+    if interface_name:
+        # A new interface with the name typed (or left as suggested) in the popup.
+        problem = NAME_TAKEN if interface_name in interfaces else suggestion.problem
+        return Plan(rule, interface_name, suggestion=suggestion, problem=problem)
+
     if len(interfaces) == 1:
         only = next(iter(interfaces.values()))
         if takes_vlan(only, rule.vlan_id):
@@ -75,6 +109,23 @@ def plan_for(obj, vlan=None, address=None):
     else:
         plan.problem = plan.suggestion.problem
     return plan
+
+
+def rule_for_vlan(obj, vlan):
+    """The rule Add IP uses for obj with vlan picked in the popup (see plan_for())."""
+    rule = IPRule.for_object(obj)
+    return rule if rule is not None and rule.vlan_id == vlan.pk else default_rule(obj, vlan)
+
+
+def usable_interface(interface):
+    """
+    True when the interface could get an address from some VLAN: enabled,
+    not a LAG member and not a trunk (takes_vlan()). The popup only offers
+    these under "Existing interface".
+    """
+    if not interface.enabled or getattr(interface, 'lag_id', None):
+        return False
+    return interface.mode in ('', None, InterfaceModeChoices.MODE_ACCESS)
 
 
 def takes_vlan(interface, vlan_id):

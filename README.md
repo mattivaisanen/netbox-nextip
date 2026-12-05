@@ -12,12 +12,13 @@ VLAN, creates the next free address on it and makes it the primary IP.
 Everything below works the same for devices and virtual machines; "device"
 stands for either.
 
-- **Shows the next IP.** A *Next IP* card on the device page shows the rule,
-  the VLAN, the address and the interface it goes on, while the device has
-  no primary IPv4.
-- **Adds it in one click.** *Add IP* creates the address on the right
-  interface and makes it the primary IP. The same button sits next to *Add
-  Components* while none of the device's interfaces has an IP address.
+- **Adds the IP from one popup.** *Add IP address* next to *Add Components*
+  shows, while the device has no primary IPv4, the rule, VLAN, address and
+  interface, and creates the address on that interface and makes it the
+  primary IP.
+- **New or existing interface.** Pills at the top of the popup choose: an
+  existing interface of the device, or a new one whose suggested name
+  (`Vlan{vid}`) you can edit.
 - **Uses or creates the interface.** A device with exactly one interface gets
   the address on it, unless that interface is in another VLAN or is a trunk.
   Otherwise a new interface is created from the rule's name template, with
@@ -31,18 +32,17 @@ stands for either.
 - **Picks the address the rule asks for.** From the IP ranges inside the
   VLAN's prefix, or from the prefix when it has no range. Upwards after the
   last used address by default; a rule can count downwards and fill gaps.
-- **Popup when no rule matches.** *Add IP…* lets you pick the location, VLAN
-  group and VLAN, each list narrowing the next, and shows the address and
-  interface before you confirm. *Other IP…* opens it also when a rule
-  matches.
+- **Works without a rule.** With no rule, the popup lets you pick the
+  location, VLAN group and VLAN, each list narrowing the next.
 - **Takes a typed address.** In the popup you can type an address instead.
   Typed alone, the VLAN follows from the prefix that holds it. It is refused
   when it is in use, outside the VLAN's prefixes, or the network, gateway or
-  broadcast address.
+  broadcast address. Addresses that exist in NetBox but are not in use are
+  offered in the field; picking one assigns it.
 - **Says where an address came from.** The change log entries of the
   interface, the address and the device name the rule or popup choice.
-- **Free means not in NetBox.** An address is free when no IP address object
-  exists for it. Populated ranges (DHCP pools) are never used. IPv4 only.
+- **Free means not in NetBox.** The next free address is one with no IP
+  address object. An unused object can still be picked by hand. Populated ranges (DHCP pools) are never used. IPv4 only.
 
 ## Requirements
 

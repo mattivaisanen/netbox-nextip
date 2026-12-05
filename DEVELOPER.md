@@ -15,8 +15,7 @@ How the plugin works and why, for anyone changing it.
 | `assign.py` | `assign()`: what Add IP does. Plans again under the available-ips lock, creates or updates the interface, creates the address, sets the primary IP, then checks object permissions. |
 | `integrations.py` | Optional plugins. `has_change_approval()` checks `apps.is_installed()`; netbox-change-approval's `batch_scope` is imported only when it is enabled. |
 | `management/commands/prepare_nextip_uninstall.py` | Before removing the plugin: deletes NetBox's rows about IP rules and takes the IP rule object type off tags, custom fields, permissions and the like. |
-| `template_content.py`, `templates/.../inc/device_panel.html`, `inc/plan_rows.html` | The *Next IP* card on device and VM pages (`right_page()`). |
-| `templates/.../inc/add_ip_button.html` | *Add IP address* in the button bar (`buttons()`), while no interface has an IP. |
+| `template_content.py`, `templates/.../inc/add_ip_button.html` | *Add IP address* in the button bar (`buttons()`) while there is no primary IPv4; opens the popup. |
 | `views.py`, `urls.py`, `templates/.../add_ip_popup.html` | `AddIPView` (the button's POST), `AddIPPopupView` (the popup) and the rule views. |
 | `forms.py`, `filtersets.py`, `tables.py`, `navigation.py`, `api/` | The rule UI and REST API, in the usual NetBox shape. |
 
@@ -82,12 +81,9 @@ one inbox item, one notification, approved or rejected together (applied in
 creation order, so the address exists before it becomes primary). It is an
 optional import; nothing else of that plugin is used.
 
-The card and the button bar share one `plan_for()` per request
-(`DeviceNextIP.plan()`, cached on the request).
-
 ## The popup
 
-With no matching rule, the card's *Add IP…* button loads
+*Add IP address* in the button bar loads
 `AddIPPopupView` into NetBox's own htmx modal (`#htmx-modal`, part of every
 object page). The popup's form has `hx-get` back to the same view on every
 `change`, so each reload rebuilds `forms.AddIPForm` from the values so far:
@@ -106,7 +102,7 @@ object page). The popup's form has `hx-get` back to the same view on every
   empty).
 - The preview is `plan_for(form.target, vlan)`: the object with the picked
   site, at its own location, as `assign()` will see it. It is rendered with
-  the same rows as the card (`inc/plan_rows.html`); VLAN and prefix rows
+  `inc/plan_rows.html`; VLAN and prefix rows
   need `ipam.view_vlan` / `ipam.view_prefix`.
 - `hx-params` leaves the CSRF token out of the reload's query string.
 - A typed address (`ip_address`) with no VLAN picked runs
@@ -123,7 +119,23 @@ object page). The popup's form has `hx-get` back to the same view on every
   `ValidationError`. A popup VLAN other than the matching rule's uses
   `default_rule()`.
 - The popup posts `popup=1`, so `AddIPView` uses its answers also when a
-  rule matches (*Other IP…* on the card).
+  rule matches.
+- `mode` (the pills, radio inputs drawn by the template) picks `interface`
+  (existing, `plan.usable_interface()`) or `interface_name` (new).
+  `AddIPForm.interface_choice()` passes the one in use to `plan_for()`,
+  which then skips the rule's interface logic: an existing interface must
+  pass `takes_vlan()`, a new name must not exist (`NAME_TAKEN`). These
+  problems have texts (`INTERFACE_PROBLEMS`, `Plan.interface_problem_text`)
+  that `assign()` raises. An existing interface with an untagged VLAN limits
+  the VLAN list to it. The suggested name comes from
+  `naming.interface_name()` of `plan.rule_for_vlan()`; the hidden
+  `name_from` keeps it, so the name follows the VLAN until it is edited.
+- `allocation.unassigned_addresses(vlan)` lists unused address objects
+  (`REUSABLE_STATUSES`, no assigned object, no `nat_inside`, not reserved,
+  not in a child prefix or populated range) for the IP field's `<datalist>`.
+  `check_address()` accepts one of them as `Suggestion.existing`;
+  `assign.prepare_address()` then changes that object instead of creating
+  one, and the permission check asks for `change` on it.
 
 Selects are plain (`no-ts`): TomSelect does not always send a `change` the
 form sees, and the server-built lists are short.

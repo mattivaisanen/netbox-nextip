@@ -97,18 +97,30 @@ prefix).
 
 ## When the button shows
 
-In the *Next IP* card on a device or VM page, when the device has no primary
-IPv4 and an enabled rule matches it. Clicking it needs permission to add IP addresses and
-interfaces and to change the device. With *Make primary* off, the button
-stays and offers the next address after each click.
+*Add IP address* sits next to *Add Components* on a device or VM page while
+the device has no primary IPv4, for users who may add IP addresses and
+interfaces and change the device. It opens the Add IP popup. With *Make
+primary* off, the button stays and offers the next address after each click.
 
-The *Add IP address* button next to *Add Components* does the same, and shows
-while none of the device's interfaces has an IP address.
+## The Add IP popup
 
-## When no rule matches
+When a rule matches, the popup starts at what the rule says; left as it is,
+*Add IP* does that. Every list only holds what the user may view.
 
-The *Next IP* card still shows (for users who may add IPs), and *Add IP…*
-opens a popup. Every list only holds what the user may view:
+At the top, two pills choose where the address goes:
+
+- **Existing interface**: pick one of the device's interfaces. Only enabled
+  interfaces that are not LAG members or trunks are listed; with none, the
+  pill is off. An interface already in a VLAN only offers that VLAN.
+- **New interface**: the name is suggested from the VLAN by the rule's
+  interface name template (`Vlan{vid}` by default) and follows the VLAN
+  until you edit it. A name the device already has is refused; pick that
+  interface under *Existing interface*.
+
+The pill starts at *Existing* when the device has exactly one such
+interface, otherwise at *New*.
+
+Then:
 
 1. **Role** and **Site**, only when a VM has none. They are saved on the VM.
 2. **Location** (devices with a location): the device's own location and
@@ -120,7 +132,8 @@ opens a popup. Every list only holds what the user may view:
 
 The popup never picks a VLAN for you, except for a VM whose picked site
 makes a rule match: then that rule's VLAN (and its group) is picked, since
-*Add IP* will use it anyway. The VLAN group is picked when it is the only
+*Add IP* will use it anyway, or the VLAN of the picked existing interface.
+The VLAN group is picked when it is the only
 one offered, or the only one at the narrowest place that has any: the
 location (deepest first), then the site, site group and region (deepest
 first). With two or more groups there, you pick.
@@ -134,9 +147,15 @@ first). With two or more groups there, you pick.
    prefix's network, gateway or broadcast address. It is checked again when
    you add it; if it was taken in the meantime, nothing is added.
 
-The same popup opens from *Other IP…* on the card when a rule matches. Its
-VLAN starts at the rule's; left as it is, *Add IP* does what the rule says.
-Another VLAN uses the default settings below instead of the rule's.
+   The field also offers the addresses that exist in the VLAN but are not
+   in use: status *Active* or *Reserved*, on no interface, and not the NAT
+   outside address of another one (never a network, gateway or broadcast
+   address, nor one in a populated range). Picking one assigns that address
+   to the interface instead of creating a new one; it keeps its VRF,
+   tenant, role and DNS name and gets the rule's status.
+
+A VLAN other than the matching rule's uses the default settings below
+instead of the rule's.
 
 Every change reloads the popup, and its bottom part shows what *Add IP* will
 do: the VLAN, the address, the prefix or range it comes from and the

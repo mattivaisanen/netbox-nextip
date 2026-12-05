@@ -1,6 +1,7 @@
 """
 The Add IP button: create (or reuse) the rule's interface, put the rule's
-VLAN on it, create the next free address there and make it the primary IP.
+VLAN on it, create the next free address there (or assign an unused one
+picked in the popup) and make it the primary IP.
 
 It plans again under NetBox's available-ips lock, so the address is free at
 that moment even if the page was open for a while. Everything is written
@@ -53,7 +54,8 @@ def assign(obj, user, choice=None):
     or ValidationError, and writes nothing, when a write is not allowed.
 
     choice: the Add IP popup's answers (forms.AddIPForm): 'vlan', an
-    optional typed 'ip_address', and 'site' and 'role' when the object has
+    optional typed 'ip_address', the chosen 'interface' (existing) or
+    'interface_name' (new), and 'site' and 'role' when the object has
     none. Site and role are saved first, so a rule may match after all.
     """
     choice = choice or {}
@@ -64,10 +66,14 @@ def assign(obj, user, choice=None):
         # one set, or it would add a second address.
         obj.refresh_from_db()
         changed_obj = fill_in(obj, choice)
-        plan = plan_for(obj, vlan=choice.get('vlan'), address=choice.get('ip_address') or None)
-        if plan is not None and plan.problem_text:
-            # A typed address that is taken or not in the VLAN: say why instead of adding another one.
-            raise ValidationError(plan.problem_text)
+        plan = plan_for(
+            obj, vlan=choice.get('vlan'), address=choice.get('ip_address') or None,
+            interface=choice.get('interface'), interface_name=choice.get('interface_name') or None,
+        )
+        if plan is not None and (plan.problem_text or plan.interface_problem_text):
+            # A typed address that is taken, or a chosen interface that can't be used: say why
+            # instead of adding the address somewhere else.
+            raise ValidationError(plan.problem_text or plan.interface_problem_text)
         if plan is None or not plan.address:
             if changed_obj:
                 # Don't keep a half-done popup: roll back the site and role too.
@@ -80,18 +86,7 @@ def assign(obj, user, choice=None):
             )
         message = changelog_message(plan.rule)
         interface, action = prepare_interface(obj, plan, message)
-        ip = IPAddress(
-            address=plan.address,
-            vrf=plan.suggestion.vrf,
-            tenant=plan.suggestion.tenant,
-            status=plan.rule.ip_status,
-            role=plan.rule.ip_role,
-            dns_name=naming.dns_name(plan.rule, obj, interface.name),
-            assigned_object=interface,
-        )
-        ip._changelog_message = message
-        ip.full_clean()
-        ip.save()
+        ip, ip_action = prepare_address(obj, plan, interface, message)
         if plan.rule.make_primary:
             # Reload first: creating the interface raised the object's interface counter in the
             # database, and saving the stale copy would write the old count back (and a change
@@ -104,7 +99,7 @@ def assign(obj, user, choice=None):
             # Another plugin (such as a change approval one) may hold the change back. Then the address
             # exists but is not primary yet, and the view says so.
             ip.primary_held = not type(obj).objects.filter(pk=obj.pk, primary_ip4=ip).exists()
-        check_permissions(user, obj, ip, interface, action, changed_obj or plan.rule.make_primary)
+        check_permissions(user, obj, ip, ip_action, interface, action, changed_obj or plan.rule.make_primary)
     return ip
 
 
@@ -178,9 +173,37 @@ def prepare_interface(obj, plan, message):
     return interface, action
 
 
-def check_permissions(user, obj, ip, interface, interface_action, changed_obj):
+def prepare_address(obj, plan, interface, message):
+    """
+    (ip, action): the planned address on the interface. A new address
+    object ('add'), or the unused one picked in the popup ('change'): that
+    one keeps its VRF, tenant, role and DNS name (when it has one) and gets
+    the rule's status, so a reserved address becomes active.
+    """
+    rule = plan.rule
+    dns_name = naming.dns_name(rule, obj, interface.name)
+    ip = plan.suggestion.existing
+    if ip is None:
+        action = 'add'
+        ip = IPAddress(
+            address=plan.address, vrf=plan.suggestion.vrf, tenant=plan.suggestion.tenant,
+            role=rule.ip_role, dns_name=dns_name,
+        )
+    else:
+        action = 'change'
+        ip.snapshot()
+        ip.dns_name = ip.dns_name or dns_name
+    ip.status = rule.ip_status
+    ip.assigned_object = interface
+    ip._changelog_message = message
+    ip.full_clean()
+    ip.save()
+    return ip, action
+
+
+def check_permissions(user, obj, ip, ip_action, interface, interface_action, changed_obj):
     """Like NetBox's own views: the objects as written must be in the user's object permissions."""
-    checks = [(IPAddress, 'add', ip.pk)]
+    checks = [(IPAddress, ip_action, ip.pk)]
     if interface_action:
         checks.append((type(interface), interface_action, interface.pk))
     if changed_obj:

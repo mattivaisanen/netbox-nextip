@@ -11,6 +11,20 @@ New:
   rules). Empty means any role. A rule with roles wins over one without at
   equal priority and scope. A rule whose last role is deleted is disabled.
   Run `manage.py migrate netbox_nextip`.
+- The Add IP popup has *New interface* / *Existing interface* pills at the
+  top. *Existing* lists the device's interfaces that can take an address;
+  one already in a VLAN only offers that VLAN. *New* suggests the name from
+  the rule's template (`Vlan{vid}` by default) and lets you edit it.
+- The popup's IP address field offers the addresses that exist in the VLAN
+  but are not in use (active or reserved, on no interface, not a NAT outside
+  address). Add IP assigns that address instead of creating a new one, and
+  gives it the rule's status.
+
+Changed:
+
+- The *Next IP* card on device and VM pages is gone. *Add IP address* in
+  the button bar now opens the popup, which shows what the rule would do,
+  and shows while the device has no primary IPv4.
 
 Fixed:
 

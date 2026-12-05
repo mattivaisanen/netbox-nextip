@@ -1,5 +1,5 @@
 {% load i18n %}
-{# The rows that describe a plan.Plan: shared by the device card and the popup preview. #}
+{# The rows that describe a plan.Plan: the Add IP popup's preview. #}
 <tr>
   <th scope="row">{% trans "Rule" %}</th>
   <td>
@@ -16,10 +16,10 @@
 <tr>
   <th scope="row">{% trans "Next IP" %}</th>
   <td>
-    {% if plan.address %}<span class="font-monospace">{{ plan.address }}</span>{% if plan.suggestion.prefix and can_view_prefix %} <span class="text-muted small">{% trans "from" %} {{ plan.suggestion.range|default:plan.suggestion.prefix }}</span>{% endif %}
+    {% if plan.address %}<span class="font-monospace">{{ plan.address }}</span>{% if plan.suggestion.existing %} <span class="badge text-bg-info">{% trans "exists, not in use" %}</span>{% endif %}{% if plan.suggestion.prefix and can_view_prefix %} <span class="text-muted small">{% trans "from" %} {{ plan.suggestion.range|default:plan.suggestion.prefix }}</span>{% endif %}
     {% elif plan.problem_text %}<span class="text-danger">{{ form.address }}: {{ plan.problem_text }}</span>
     {% elif plan.problem == 'no-prefix' %}<span class="text-danger">{% trans "the VLAN has no active IPv4 prefix" %}</span>
-    {% elif plan.problem == 'in-use' %}<span class="text-danger">{% blocktrans with name=plan.interface_name %}interface {{ name }} is in another VLAN, a trunk, disabled or a LAG member{% endblocktrans %}</span>
+    {% elif plan.interface_problem_text %}<span class="text-danger">{{ plan.interface_name }}: {{ plan.interface_problem_text }}</span>
     {% elif plan.problem == 'bad-template' %}<span class="text-danger">{% trans "the rule's interface or DNS name template is no longer valid; edit the rule" %}</span>
     {% elif plan.problem == 'no-name' %}<span class="text-danger">{% trans "no free interface name for the rule's template" %}</span>
     {% else %}<span class="text-danger">{% trans "no free address" %}</span>{% if not plan.rule.fill_gaps %} <span class="text-muted small">{% trans "(gaps between used addresses are not filled)" %}</span>{% endif %}{% endif %}

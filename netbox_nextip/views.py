@@ -7,11 +7,13 @@ from django.views.generic import View
 
 from core.signals import clear_events
 from dcim.models import Device
+from ipam.models import IPAddress
 from netbox.views import generic
 from utilities.views import ConditionalLoginRequiredMixin, register_model_view
 from virtualization.models import VirtualMachine
 
 from . import filtersets, forms, tables
+from .allocation import unassigned_addresses
 from .assign import assign, permissions_for, urls_for
 from .models import IPRule
 from .plan import plan_for, view_flags
@@ -103,14 +105,29 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
         # Plan like Add IP will: with the site saved, at the object's own location. Nothing to plan once
         # the object has a primary IPv4 (the popup was opened from an old page).
         plan = None
+        unassigned = []
         if form.vlan and not obj.primary_ip4_id:
-            plan = plan_for(form.target, vlan=form.vlan, address=form.address)
+            # Addresses that exist in the VLAN but are not in use: offered as choices for the IP field.
+            unassigned = unassigned_addresses(form.vlan)
+            visible = set(IPAddress.objects.restrict(request.user, 'view').filter(
+                pk__in=[ip.pk for ip in unassigned],
+            ).values_list('pk', flat=True))
+            unassigned = [ip for ip in unassigned if ip.pk in visible]
+            if unassigned:
+                form.fields['ip_address'].widget.attrs['list'] = 'nextip-unassigned'
+            plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
+            if plan.address and not form.address:
+                # Show the suggested address in the empty field; typing over it picks another one.
+                form.fields['ip_address'].widget.attrs['placeholder'] = _('{address} (next free)').format(
+                    address=plan.address,
+                )
         add_url, popup_url = urls_for(obj)
         return render(request, 'netbox_nextip/add_ip_popup.html', {
             'object': obj,
             'form': form,
             'rule': IPRule.for_object(obj),
             'plan': plan,
+            'unassigned': unassigned,
             'waiting': form.missing(),
             'add_url': add_url,
             'popup_url': popup_url,

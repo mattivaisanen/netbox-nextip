@@ -14,12 +14,35 @@
   </div>
   <div class="modal-body">
     <p class="text-muted small">
-      {% if rule %}{% trans "Pick another VLAN, or type the address. Left as it is, Add IP does what the rule says." %}
-      {% else %}{% trans "No IP rule matches. Narrow down by site, location and VLAN group, then pick the VLAN the address comes from, or type the address." %}{% endif %}
+      {% if rule %}{% trans "Choose the interface, pick another VLAN, or type the address. Left as it is, Add IP does what the rule says." %}
+      {% else %}{% trans "No IP rule matches. Choose the interface, narrow down by site, location and VLAN group, then pick the VLAN the address comes from, or type the address." %}{% endif %}
     </p>
     {% if object.site %}<p class="mb-2"><span class="text-secondary">{% trans "Site" %}:</span> {{ object.site }}</p>{% endif %}
-    {% for field in form.visible_fields %}{% render_field field %}{% endfor %}
+    {# Where the address goes: pills for a new or an existing interface (forms.AddIPForm.mode). #}
+    <div class="btn-group w-100 mb-3" role="group" aria-label="{% trans 'Interface' %}">
+      {% for value, label in form.fields.mode.choices %}
+        <input type="radio" class="btn-check" name="mode" id="nextip-mode-{{ value }}" value="{{ value }}" autocomplete="off"
+               {% if form.mode.value == value %}checked{% endif %}{% if value == 'existing' and not form.can_pick_interface %} disabled{% endif %}>
+        <label class="btn btn-outline-primary" for="nextip-mode-{{ value }}"
+               {% if value == 'existing' and not form.can_pick_interface %}title="{% trans 'No interface can take an address' %}"{% endif %}>{{ label }}</label>
+      {% endfor %}
+    </div>
+    {% for field in form.visible_fields %}
+      {# The pills are above; each mode shows only its own interface field. #}
+      {% if field.name == 'mode' %}
+      {% elif field.name == 'interface' and form.mode.value != 'existing' %}
+      {% elif field.name == 'interface_name' and form.mode.value != 'new' %}
+      {% else %}{% render_field field %}{% endif %}
+    {% endfor %}
+    {# Unused addresses that exist in the VLAN: choices for the IP field, which still takes any address. #}
+    {% if unassigned %}<datalist id="nextip-unassigned">
+      {% for ip in unassigned %}<option value="{{ ip.address.ip }}">{{ ip.get_status_display }}{% if ip.dns_name %}, {{ ip.dns_name }}{% elif ip.description %}, {{ ip.description }}{% endif %}</option>{% endfor %}
+    </datalist>
+    <div class="form-text mb-2">{% blocktrans count counter=unassigned|length %}{{ counter }} address exists in this VLAN but is not in use: pick it in the IP address field.{% plural %}{{ counter }} addresses exist in this VLAN but are not in use: pick one in the IP address field.{% endblocktrans %}</div>{% endif %}
     {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+    {# Keep the other mode's answer, so switching pills back and forth loses nothing. #}
+    {% if form.mode.value == 'existing' %}<input type="hidden" name="interface_name" value="{{ form.interface_name.value|default:'' }}">
+    {% else %}<input type="hidden" name="interface" value="{{ form.interface.value|default:'' }}">{% endif %}
     {% if form.address_note %}<div class="alert alert-warning py-1 small">{{ form.address_note }}</div>{% endif %}
     <h6 class="mt-3">{% trans "What Add IP will do" %}</h6>
     <table class="table table-sm attr-table mb-0">

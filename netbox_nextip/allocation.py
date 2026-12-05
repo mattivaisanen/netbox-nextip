@@ -19,14 +19,17 @@ status. Within a pool, the rule's order and fill_gaps decide which free
 address is next (see free_number()).
 
 An address typed in the Add IP popup is checked by check_address() instead:
-it must be in a prefix of the VLAN, free, and not a reserved address.
+it must be in a prefix of the VLAN, free, and not a reserved address. There
+it may also be an address that exists in NetBox but is not in use
+(unassigned_addresses()): Add IP then assigns that object instead of
+creating a new one.
 """
 from dataclasses import dataclass
 
 import netaddr
 from django.utils.translation import gettext_lazy as _
 
-from ipam.choices import IPRangeStatusChoices, PrefixStatusChoices
+from ipam.choices import IPAddressStatusChoices, IPRangeStatusChoices, PrefixStatusChoices
 from ipam.models import IPAddress, IPRange, Prefix
 
 from .choices import AddressOrderChoices
@@ -34,6 +37,10 @@ from .choices import AddressOrderChoices
 # Why there is no address.
 NO_PREFIX = 'no-prefix'  # the VLAN has no active IPv4 prefix
 FULL = 'full'            # no free address in the order the rule asks for
+
+# An existing address with one of these statuses, on no interface and not the outside NAT address of
+# another one, is not in use: the popup may pick it. Deprecated, DHCP and SLAAC ones are left alone.
+REUSABLE_STATUSES = (IPAddressStatusChoices.STATUS_ACTIVE, IPAddressStatusChoices.STATUS_RESERVED)
 
 # Why a typed address can't be used (check_address()), in words for the user.
 TYPED_PROBLEMS = {
@@ -50,6 +57,7 @@ class Suggestion:
     prefix: Prefix | None = None    # the VLAN prefix the address is in
     range: IPRange | None = None    # the range it came from, None when from the prefix
     problem: str | None = None      # NO_PREFIX or FULL when there is no address
+    existing: IPAddress | None = None   # the unused address object to assign, None: create one
 
     @property
     def vrf(self):
@@ -61,13 +69,18 @@ class Suggestion:
         return source.tenant if source else None
 
 
-def suggest(rule):
-    """The next address of the rule's VLAN, as a Suggestion."""
-    prefixes = [
-        prefix for prefix in Prefix.objects.filter(vlan=rule.vlan, status=PrefixStatusChoices.STATUS_ACTIVE)
+def vlan_prefixes(vlan):
+    """The VLAN's active IPv4 prefixes, in address order."""
+    return [
+        prefix for prefix in Prefix.objects.filter(vlan=vlan, status=PrefixStatusChoices.STATUS_ACTIVE)
         .select_related('vrf', 'tenant').order_by('prefix')
         if prefix.family == 4
     ]
+
+
+def suggest(rule):
+    """The next address of the rule's VLAN, as a Suggestion."""
+    prefixes = vlan_prefixes(rule.vlan)
     if not prefixes:
         return Suggestion(problem=NO_PREFIX)
     ranges = [(prefix, iprange) for prefix in prefixes for iprange in prefix_ranges(prefix)]
@@ -184,6 +197,29 @@ def free_number(first, last, taken, used, order, fill_gaps):
     return candidate if candidate <= last else None
 
 
+def unassigned_addresses(vlan):
+    """
+    The address objects in the VLAN's prefixes that exist but are not in
+    use, in address order: offered in the Add IP popup. Not in use means a
+    REUSABLE_STATUSES status, on no interface and not the outside NAT
+    address of another one. Never a prefix's network, gateway or broadcast
+    address, and nothing inside a smaller prefix or a populated range.
+    """
+    found = []
+    for prefix in vlan_prefixes(vlan):
+        blocks = reserved(prefix) + child_prefixes(prefix) + [
+            (int(r.start_address.ip), int(r.end_address.ip)) for r in prefix.get_child_ranges(mark_populated=True)
+        ]
+        candidates = prefix.get_child_ips().filter(
+            assigned_object_id__isnull=True, nat_inside__isnull=True, status__in=REUSABLE_STATUSES,
+        ).order_by('address')
+        found += [
+            ip for ip in candidates
+            if not any(start <= int(ip.address.ip) <= end for start, end in blocks)
+        ]
+    return found
+
+
 def parse_address(text):
     """
     The IPv4 address typed in the popup ('10.0.0.5', a mask is ignored), as a
@@ -210,7 +246,9 @@ def check_address(vlan, text):
     The address typed in the popup, as a Suggestion for the VLAN: with the
     mask of the VLAN's smallest prefix that holds it, or a problem (a key
     of TYPED_PROBLEMS). Free means the same as for suggest(): no IP address
-    object in the prefix's VRF and not in a populated range.
+    object in the prefix's VRF and not in a populated range. An address
+    object that is not in use (unassigned_addresses()) is free too: the
+    Suggestion then holds it as existing.
     """
     address = parse_address(text)
     if address is None:
@@ -223,10 +261,15 @@ def check_address(vlan, text):
     if any(start <= number <= end for start, end in reserved(prefix)):
         return Suggestion(problem='reserved', prefix=prefix)
     populated = prefix.get_child_ranges(mark_populated=True)
-    if IPAddress.objects.filter(vrf=prefix.vrf, address__net_host=str(address)).exists() or any(
-        int(r.start_address.ip) <= number <= int(r.end_address.ip) for r in populated
-    ):
+    if any(int(r.start_address.ip) <= number <= int(r.end_address.ip) for r in populated):
         return Suggestion(problem='taken', prefix=prefix)
+    objects = list(IPAddress.objects.filter(vrf=prefix.vrf, address__net_host=str(address))[:2])
+    if objects:
+        # One unused object can be assigned; one in use, or duplicates, can't.
+        ip = objects[0]
+        if len(objects) > 1 or ip.pk not in {found.pk for found in unassigned_addresses(vlan)}:
+            return Suggestion(problem='taken', prefix=prefix)
+        return Suggestion(address=str(ip.address), prefix=prefix, existing=ip)
     iprange = next((
         r for r in prefix_ranges(prefix) if int(r.start_address.ip) <= number <= int(r.end_address.ip)
     ), None)
