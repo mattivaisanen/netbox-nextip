@@ -125,7 +125,9 @@ class IPSectionMixin(forms.Form):
                 self.initial[name] = self.data[self.add_prefix(name)]
 
     def clean(self):
-        data = super().clean()
+        # NetBox's device form's clean() returns nothing, so read cleaned_data instead.
+        super().clean()
+        data = self.cleaned_data
         if self.nextip_fieldset is None:
             return data
         filled = [name for name in ANSWERS if data.get(name)]
