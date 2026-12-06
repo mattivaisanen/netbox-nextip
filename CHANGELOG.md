@@ -27,7 +27,8 @@ New:
 - NetBox's *Add device* and *Add virtual machine* forms have an *IP
   Address* section that adds the address as soon as the object is created,
   with the same rules and checks as Add IP. The VLAN comes first (empty: no
-  address) and fills in the new interface's name and the suggested address.
+  address) and fills in the new interface's name and the next free address,
+  both editable.
   Interface: new or, for devices, one from the device type's interface
   templates. Address: next free, typed, or an existing unused one
   (`/api/plugins/nextip/unassigned-addresses/`). When the address can't be

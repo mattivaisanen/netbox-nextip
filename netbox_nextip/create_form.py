@@ -15,8 +15,9 @@ change log and change approval batch are exactly those of Add IP:
 - Interface: a new one, its name filled in from the VLAN by the rule
   (Vlan{vid} by default) and editable, or, for a device, one its device
   type's interface templates create.
-- Address: empty means the next free one (shown as "(Suggested)"); or one
-  typed; or an existing address of the VLAN that is not in use.
+- Address: the next free one, filled in from the VLAN and editable (empty
+  also means the next free one); or an existing address of the VLAN that
+  is not in use.
 
 When the address can't be added, the object is not created either: the
 form comes back with the reason.
@@ -40,7 +41,7 @@ from utilities.forms.fields import DynamicModelChoiceField
 from utilities.forms.rendering import FieldSet, TabbedGroups
 
 from . import naming
-from .allocation import containing_prefixes, parse_address, suggest
+from .allocation import check_address, containing_prefixes, parse_address, suggest
 from .assign import assign, permissions_for
 from .models import IPRule
 from .plan import default_rule, is_device, rule_for_vlan
@@ -53,6 +54,8 @@ FIELDS = (
 # The fields whose value means "add an address". Not the interface name: it is filled in from the VLAN
 # and may be left over after the VLAN is cleared.
 ANSWERS = ('nextip_vlan', 'nextip_interface_template', 'nextip_ip_address', 'nextip_existing_ip')
+# check_address() problems that mean "not an address of the picked VLAN".
+NOT_IN_VLAN = ('bad-address', 'not-in-vlan')
 # The new object's fields an IP rule matches on: copied onto a probe to find the rule while the form is open.
 RULE_FIELDS = ('site', 'location', 'role', 'device_type', 'cluster')
 
@@ -64,9 +67,9 @@ class IPSectionMixin(forms.Form):
     section for the template, None when it is not shown.
 
     Picking the VLAN redraws the section (htmx, like NetBox's own
-    dependent fields): the new interface's name is filled in from the rule
-    (Vlan{vid} by default) and the address field shows the next free
-    address as "10.0.0.4 (Suggested)". A name the user typed stays.
+    dependent fields): the new interface's name (Vlan{vid} by default) and
+    the next free address are filled in from the rule. Both stay editable;
+    what the user typed stays.
     """
     nextip_vlan = DynamicModelChoiceField(
         queryset=VLAN.objects.all(), required=False, label=_lazy('VLAN'),
@@ -87,6 +90,7 @@ class IPSectionMixin(forms.Form):
         super().__init__(*args, **kwargs)
         self.nextip_fieldset = None
         self.nextip_name_template = None   # the rule's interface name template, once a VLAN is picked
+        self.nextip_suggested = None       # the next free address of the picked VLAN, filled in
         request = current_request.get()
         user = getattr(request, 'user', None)
         if self.instance.pk or user is None or not user.has_perms(permissions_for(self.instance)):
@@ -151,10 +155,16 @@ class IPSectionMixin(forms.Form):
             if not self.is_bound and (not typed or made_by(rule.interface_name, typed)):
                 self.initial['nextip_interface_name'] = suggested
         suggestion = suggest(rule)
-        if not suggestion.problem:
-            self.fields['nextip_ip_address'].widget.attrs['placeholder'] = _('{address} (Suggested)').format(
-                address=suggestion.address,
-            )
+        if suggestion.problem:
+            return
+        self.nextip_suggested = suggestion.address
+        typed = (self.value('nextip_ip_address') or '').strip()
+        # Filled in, but editable. While the form is open, an address that is not in the picked VLAN (such as
+        # the one filled in for the VLAN before) follows the VLAN; one the user typed in it stays.
+        if not self.is_bound and (not typed or check_address(typed, vlan=vlan).problem in NOT_IN_VLAN):
+            self.initial['nextip_ip_address'] = suggestion.address
+        if same_address(self.value('nextip_ip_address') or self.initial.get('nextip_ip_address'), suggestion.address):
+            self.fields['nextip_ip_address'].help_text = _('Suggested')
 
     def value(self, name):
         """
@@ -200,7 +210,11 @@ class IPSectionMixin(forms.Form):
             else:
                 self.add_error('nextip_interface_template', _('Choose a new or an existing interface, not both.'))
         if data.get('nextip_ip_address') and data.get('nextip_existing_ip'):
-            self.add_error('nextip_existing_ip', _('Type an address or pick an existing one, not both.'))
+            # The filled-in suggestion gives way to an existing address picked; a typed one doesn't.
+            if same_address(data['nextip_ip_address'], self.nextip_suggested):
+                data['nextip_ip_address'] = ''
+            else:
+                self.add_error('nextip_existing_ip', _('Type an address or pick an existing one, not both.'))
         template = data.get('nextip_interface_template')
         if template and template.device_type_id != getattr(data.get('device_type'), 'pk', None):
             self.add_error('nextip_interface_template', _('Not an interface of the chosen device type.'))
@@ -212,6 +226,12 @@ class IPSectionMixin(forms.Form):
         if self.nextip_fieldset is not None and any(self.cleaned_data.get(name) for name in ANSWERS):
             add_ip(obj, self.cleaned_data)
         return obj
+
+
+def same_address(text, address):
+    """True when the typed text is address ('10.0.0.4' or '10.0.0.4/24' for '10.0.0.4/24')."""
+    parsed = parse_address(text) if text else None
+    return parsed is not None and address is not None and str(parsed) == address.split('/')[0]
 
 
 def made_by(template, name):

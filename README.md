@@ -21,8 +21,8 @@ stands for either.
   (`Vlan{vid}`) you can edit.
 - **IP address while creating.** NetBox's own *Add device* and *Add virtual
   machine* forms get an *IP Address* section. Pick the VLAN (empty: no
-  address); the new interface's name (`Vlan{vid}`) and the suggested
-  address are filled in from it. Or pick an interface the device type
+  address); the new interface's name (`Vlan{vid}`) and the next free
+  address are filled in from it, and both can be edited. Or pick an interface the device type
   creates, type the address, or pick an existing unused one. If the address
   can't be added, the device is not created and the form says why.
 - **Uses or creates the interface.** A device with exactly one interface gets
