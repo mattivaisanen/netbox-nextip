@@ -62,15 +62,17 @@ RULE_FIELDS = ('site', 'location', 'role', 'device_type', 'cluster')
 
 class SuggestedInput(forms.TextInput):
     """
-    A text input that shows a Suggested badge while its value is the one
-    the section filled in (suggestion), like the Add IP popup's fields.
+    A text input the section fills in with suggestion: grayed out and
+    locked while it holds it, with a Suggested badge and a pencil to type a
+    value of your own (the naming convention plugin's look).
     """
     template_name = 'netbox_nextip/widgets/suggested_input.html'
     suggestion = None
 
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
-        text = (value or '').strip() if isinstance(value, str) else ''
+        text = value.strip() if isinstance(value, str) else ''
+        context['suggestion'] = self.suggestion
         context['suggested'] = bool(self.suggestion) and (
             text == self.suggestion or same_address(text, self.suggestion)
         )

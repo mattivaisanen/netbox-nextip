@@ -1,10 +1,57 @@
 {% load i18n %}
-{# A text input with a Suggested badge while it holds the value the plugin filled in (create_form.SuggestedInput). #}
-{% if suggested %}
-  <div class="input-group">
+{% comment %}
+  A text input the section fills in (create_form.SuggestedInput). While it
+  holds the suggestion it is grayed out and locked, with a Suggested badge;
+  the pencil unlocks it for a value of your own, the lock puts the suggestion
+  back. Same look as the naming convention plugin's device name.
+{% endcomment %}
+{% if suggestion %}
+  <div class="input-group" data-nextip-suggested="{{ suggestion }}">
     {% include "django/forms/widgets/input.html" %}
-    <span class="input-group-text"><span class="badge text-bg-success">{% trans "Suggested" %}</span></span>
+    {% if suggested %}<span class="input-group-text"><span class="badge text-bg-success">{% trans "Suggested" %}</span></span>{% endif %}
+    <button type="button" class="btn btn-outline-secondary" data-nextip-toggle
+            data-edit-title="{% trans 'Type your own' %}" data-lock-title="{% trans 'Use the suggestion' %}">
+      <i class="mdi mdi-pencil"></i>
+    </button>
   </div>
+  <script>
+    (function () {
+      // Once per page: lock or unlock a filled-in field (the section is redrawn by htmx, so delegate).
+      if (window.nextipSuggested) { return; }
+      window.nextipSuggested = true;
+
+      function setLocked(group, locked) {
+        const input = group.querySelector('input');
+        const button = group.querySelector('[data-nextip-toggle]');
+        const badge = group.querySelector('.badge');
+        input.readOnly = locked;
+        input.style.backgroundColor = locked ? 'var(--tblr-secondary-bg)' : '';
+        input.style.color = locked ? 'var(--tblr-secondary)' : '';
+        if (badge) { badge.parentNode.hidden = !locked; }
+        button.querySelector('i').className = 'mdi ' + (locked ? 'mdi-pencil' : 'mdi-lock-outline');
+        button.title = locked ? button.dataset.editTitle : button.dataset.lockTitle;
+        if (locked) { input.value = group.dataset.nextipSuggested; }
+      }
+
+      function init(root) {
+        root.querySelectorAll('[data-nextip-suggested]').forEach(function (group) {
+          // Locked while it holds the suggestion; a value of the user's own stays editable.
+          setLocked(group, group.querySelector('input').value === group.dataset.nextipSuggested);
+        });
+      }
+
+      document.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-nextip-toggle]');
+        if (!button) { return; }
+        const group = button.closest('[data-nextip-suggested]');
+        const input = group.querySelector('input');
+        setLocked(group, !input.readOnly);
+        if (!input.readOnly) { input.focus(); input.select(); }
+      });
+      document.addEventListener('htmx:afterSettle', function () { init(document); });
+      init(document);
+    })();
+  </script>
 {% else %}
   {% include "django/forms/widgets/input.html" %}
 {% endif %}
