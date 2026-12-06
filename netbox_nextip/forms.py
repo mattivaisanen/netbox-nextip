@@ -452,7 +452,10 @@ class AddIPForm(forms.Form):
         return queryset.filter(pk=value).first()
 
     def missing(self):
-        """Labels of what the popup still needs before Add IP can do anything."""
+        """
+        Names of the fields the popup still needs before Add IP can do
+        anything. They are outlined (mark_missing()), with no message.
+        """
         names = [
             name for name in ('site', 'role')
             if name in self.fields and not self.pick(name, self.fields[name].queryset)
@@ -467,7 +470,13 @@ class AddIPForm(forms.Form):
         typed_name = (self.data.get('interface_name') or '').strip()
         if (self.vlan or self.picked_prefix) and self.mode == self.NEW and not typed_name:
             names.append('interface_name')
-        return [str(self.fields[name].label) for name in names]
+        return names
+
+    def mark_missing(self):
+        """Outline the fields still needed, so the popup shows what to fill in without words."""
+        for name in self.missing():
+            widget = self.fields[name].widget
+            widget.attrs['class'] = widget.attrs.get('class', '') + ' border-primary'
 
     def clean(self):
         data = super().clean()

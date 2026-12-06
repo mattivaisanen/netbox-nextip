@@ -1,7 +1,10 @@
 {% load i18n %}
-{# One-line summary of what Add IP will do (a plan.Plan), shown next to the button. #}
+{# One-line summary of what Add IP will do (a plan.Plan), shown next to the button. While a field is #}
+{# still needed (outlined by forms.AddIPForm.mark_missing()), only the address so far, without a message. #}
 {% if object.primary_ip4 %}
   <span class="text-secondary">{% blocktrans with ip=object.primary_ip4 %}Nothing to add: the primary IPv4 is {{ ip }} already.{% endblocktrans %}</span>
+{% elif waiting %}
+  {% if plan.suggestion.address %}<span class="font-monospace text-secondary">{{ plan.suggestion.address }}</span>{% endif %}
 {% elif plan.address %}
   <div class="font-monospace">
     {{ plan.address }} &rarr; {% if plan.interface %}{{ plan.interface }}{% else %}{{ plan.interface_name }} <span class="badge text-bg-secondary">{% trans "new" %}</span>{% endif %}
@@ -22,6 +25,4 @@
     {% elif plan.problem == 'no-name' %}{% trans "No free interface name for the rule's template." %}
     {% else %}{% trans "No free address." %}{% if not plan.rule.fill_gaps %} <span class="text-secondary small">{% trans "(gaps between used addresses are not filled)" %}</span>{% endif %}{% endif %}
   </span>
-{% else %}
-  <span class="text-secondary">{% trans "Waiting for" %}: {{ waiting|join:", " }}</span>
 {% endif %}
