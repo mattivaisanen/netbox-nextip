@@ -60,6 +60,23 @@ NOT_IN_VLAN = ('bad-address', 'not-in-vlan')
 RULE_FIELDS = ('site', 'location', 'role', 'device_type', 'cluster')
 
 
+class SuggestedInput(forms.TextInput):
+    """
+    A text input that shows a Suggested badge while its value is the one
+    the section filled in (suggestion), like the Add IP popup's fields.
+    """
+    template_name = 'netbox_nextip/widgets/suggested_input.html'
+    suggestion = None
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        text = (value or '').strip() if isinstance(value, str) else ''
+        context['suggested'] = bool(self.suggestion) and (
+            text == self.suggestion or same_address(text, self.suggestion)
+        )
+        return context
+
+
 class IPSectionMixin(forms.Form):
     """
     The section's fields, mixed into NetBox's DeviceForm or
@@ -75,12 +92,14 @@ class IPSectionMixin(forms.Form):
         queryset=VLAN.objects.all(), required=False, label=_lazy('VLAN'),
         query_params={'available_at_site': '$site'},
     )
-    nextip_interface_name = forms.CharField(required=False, max_length=64, label=_lazy('Interface name'))
+    nextip_interface_name = forms.CharField(
+        required=False, max_length=64, label=_lazy('Interface name'), widget=SuggestedInput,
+    )
     nextip_interface_template = DynamicModelChoiceField(
         queryset=InterfaceTemplate.objects.all(), required=False, label=_lazy('Interface'),
         query_params={'device_type_id': '$device_type'},
     )
-    nextip_ip_address = forms.CharField(required=False, label=_lazy('IP address'))
+    nextip_ip_address = forms.CharField(required=False, label=_lazy('IP address'), widget=SuggestedInput)
     nextip_existing_ip = DynamicModelChoiceField(
         queryset=IPAddress.objects.all(), required=False, label=_lazy('IP address'),
         query_params={'vlan_id': '$nextip_vlan'},
@@ -149,6 +168,7 @@ class IPSectionMixin(forms.Form):
             self.nextip_name_template = rule.interface_name
             # Don't suggest a name the device type's own interfaces will take.
             suggested = naming.interface_name(rule, set(self.template_names())) or ''
+            self.fields['nextip_interface_name'].widget.suggestion = suggested
             typed = (self.value('nextip_interface_name') or '').strip()
             # Only while the form is open (htmx redraw): a submitted name is what the user saw and stays.
             # A name filled in for another VLAN follows the new one; a name of the user's own stays.
@@ -163,8 +183,7 @@ class IPSectionMixin(forms.Form):
         # the one filled in for the VLAN before) follows the VLAN; one the user typed in it stays.
         if not self.is_bound and (not typed or check_address(typed, vlan=vlan).problem in NOT_IN_VLAN):
             self.initial['nextip_ip_address'] = suggestion.address
-        if same_address(self.value('nextip_ip_address') or self.initial.get('nextip_ip_address'), suggestion.address):
-            self.fields['nextip_ip_address'].help_text = _('Suggested')
+        self.fields['nextip_ip_address'].widget.suggestion = suggestion.address
 
     def value(self, name):
         """

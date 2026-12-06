@@ -1,0 +1,10 @@
+{% load i18n %}
+{# A text input with a Suggested badge while it holds the value the plugin filled in (create_form.SuggestedInput). #}
+{% if suggested %}
+  <div class="input-group">
+    {% include "django/forms/widgets/input.html" %}
+    <span class="input-group-text"><span class="badge text-bg-success">{% trans "Suggested" %}</span></span>
+  </div>
+{% else %}
+  {% include "django/forms/widgets/input.html" %}
+{% endif %}
