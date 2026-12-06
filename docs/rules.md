@@ -152,7 +152,8 @@ one offered, or the only one at the narrowest place that has any: the
 location (deepest first), then the site, site group and region (deepest
 first). With two or more groups there, you pick.
 
-5. **IP address** (optional): empty means the next free address. A typed
+5. **IP address**: comes filled with the next free address, which follows
+   your choices until you type over it (or empty it). A typed
    address with no VLAN picked sets the VLAN and VLAN group from the
    smallest active prefix that holds it; change the address and they follow
    again, pick a VLAN by hand and it stays. The address must be in an

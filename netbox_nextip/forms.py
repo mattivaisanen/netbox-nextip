@@ -141,7 +141,9 @@ class AddIPForm(forms.Form):
     A typed address with no VLAN picked sets the VLAN and VLAN group from
     the smallest prefix that holds it (vlan_from_address()). ip_from keeps
     the address that did so: when the address changes, they follow it
-    again; a VLAN the user picks by hand stays.
+    again; a VLAN the user picks by hand stays. The field itself comes
+    filled with the suggested address; ip_suggested keeps it, so an
+    address left as filled is not counted as typed.
 
     The pills at the top choose where the address goes (mode):
     - Existing interface: pick one of the object's interfaces. One that is
@@ -185,9 +187,10 @@ class AddIPForm(forms.Form):
     name_from = forms.CharField(required=False, widget=forms.HiddenInput)
     ip_address = forms.CharField(
         required=False, label=_('IP address'),
-        help_text=_('Empty: the suggested address.'),
+        help_text=_('Suggested; type over it for another one.'),
     )
     ip_from = forms.CharField(required=False, widget=forms.HiddenInput)
+    ip_suggested = forms.CharField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, obj, user, data=None, confirm=False):
         data = data or {}
@@ -200,7 +203,10 @@ class AddIPForm(forms.Form):
         self.fields['interface_name'].widget.attrs['class'] = 'form-control'
         for name in ('mode', 'source'):
             self.fields[name].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
-        self.address = (self.data.get('ip_address') or '').strip() or None
+        # The IP field comes filled with the suggested address (views.AddIPPopupView, ip_suggested). Left as
+        # filled, it is no typed address: it follows the choices and is picked again when Add IP runs.
+        typed = (self.data.get('ip_address') or '').strip()
+        self.address = typed if typed and typed != self.data.get('ip_suggested') else None
         self.address_note = None  # why the typed address could not set the VLAN
 
         if obj.role_id:

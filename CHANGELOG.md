@@ -15,7 +15,8 @@ New:
   top. *Existing* lists the device's interfaces that can take an address;
   one already in a VLAN only offers that VLAN. *New* suggests the name from
   the rule's template (`Vlan{vid}` by default) and lets you edit it.
-- The popup's IP address field offers the addresses that exist in the VLAN
+- The popup's IP address field comes filled with the next free address;
+  type over it for another one. It offers the addresses that exist in the VLAN
   but are not in use (active or reserved, on no interface, not a NAT outside
   address). Add IP assigns that address instead of creating a new one, and
   gives it the rule's status.

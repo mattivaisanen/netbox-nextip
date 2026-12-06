@@ -117,10 +117,9 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
                 form.fields['ip_address'].widget.attrs['list'] = 'nextip-unassigned'
             plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
             if plan.address and not form.address:
-                # Show the suggested address in the empty field; typing over it picks another one.
-                form.fields['ip_address'].widget.attrs['placeholder'] = _('{address} (Suggested)').format(
-                    address=plan.address,
-                )
+                # Fill the field with the suggested address; typing over it picks another one.
+                suggested = plan.address.split('/')[0]
+                form.data.update(ip_address=suggested, ip_suggested=suggested)
         add_url, popup_url = urls_for(obj)
         return render(request, 'netbox_nextip/add_ip_popup.html', {
             'object': obj,
