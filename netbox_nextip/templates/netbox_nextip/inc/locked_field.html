@@ -13,3 +13,4 @@
     </label>
   {% endif %}
 </div>
+{% if field.name in form.missing_names %}<div class="invalid-feedback d-block">{% trans "Required" %}</div>{% endif %}

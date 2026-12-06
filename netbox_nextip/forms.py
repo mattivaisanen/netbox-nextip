@@ -160,6 +160,7 @@ class AddIPForm(forms.Form):
     """
     NEW, EXISTING = 'new', 'existing'
     FROM_VLAN, FROM_PREFIX = 'vlan', 'prefix'
+    missing_names = ()  # set by mark_missing()
 
     # In the order the popup shows them: each narrows down the ones below.
     role = forms.ModelChoiceField(queryset=DeviceRole.objects.none(), required=False, label=_('Role'))
@@ -454,7 +455,7 @@ class AddIPForm(forms.Form):
     def missing(self):
         """
         Names of the fields the popup still needs before Add IP can do
-        anything. They are outlined (mark_missing()), with no message.
+        anything. The popup marks them as required (mark_missing()).
         """
         names = [
             name for name in ('site', 'role')
@@ -473,10 +474,11 @@ class AddIPForm(forms.Form):
         return names
 
     def mark_missing(self):
-        """Outline the fields still needed, so the popup shows what to fill in without words."""
-        for name in self.missing():
+        """Mark the fields still needed the way NetBox marks a required field (red, "Required")."""
+        self.missing_names = self.missing()
+        for name in self.missing_names:
             widget = self.fields[name].widget
-            widget.attrs['class'] = widget.attrs.get('class', '') + ' border-primary'
+            widget.attrs['class'] = widget.attrs.get('class', '') + ' is-invalid'
 
     def clean(self):
         data = super().clean()

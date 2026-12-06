@@ -114,9 +114,10 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
             ).values_list('pk', flat=True))
             unassigned = [ip for ip in unassigned if ip.pk in visible]
             plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
-            if plan.address and not form.address:
-                # Fill the field with the suggested address; typing over it picks another one.
-                suggested = plan.address.split('/')[0]
+            if plan.suggestion and plan.suggestion.address and not form.address:
+                # Fill the field with the suggested address (also while the interface is still missing);
+                # the pencil opens it for another one.
+                suggested = plan.suggestion.address.split('/')[0]
                 form.data.update(ip_address=suggested, ip_suggested=suggested)
         form.mark_missing()
         add_url, popup_url = urls_for(obj)
