@@ -170,7 +170,7 @@ class AddIPForm(forms.Form):
     )
     interface = forms.ModelChoiceField(queryset=Interface.objects.none(), required=False, label=_('Interface'))
     source = forms.ChoiceField(
-        choices=((FROM_VLAN, _('From a VLAN')), (FROM_PREFIX, _('From a prefix'))), required=False,
+        choices=((FROM_VLAN, _('VLAN')), (FROM_PREFIX, _('Prefix / VRF'))), required=False,
         widget=forms.RadioSelect, label=_('Address'),
     )
     vrf = forms.ModelChoiceField(
@@ -194,9 +194,13 @@ class AddIPForm(forms.Form):
         for field in self.fields.values():
             field.widget.attrs['class'] = 'form-select no-ts'
         self.fields['ip_address'].widget.attrs.update({'class': 'form-control', 'placeholder': _('next free')})
-        self.fields['interface_name'].widget.attrs['class'] = 'form-control'
+        self.fields['interface_name'].widget.attrs.update({'class': 'form-control', 'placeholder': _('Interface name')})
         for name in ('mode', 'source'):
             self.fields[name].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
+        # An unused address picked from the list next to the IP field (not a form field): it goes into the field.
+        picked = (data.get('unused') or '').strip()
+        if picked:
+            self.data['ip_address'] = picked
         # The IP field comes filled with the suggested address (views.AddIPPopupView, ip_suggested). Left as
         # filled, it is no typed address: it follows the choices and is picked again when Add IP runs.
         typed = (self.data.get('ip_address') or '').strip()

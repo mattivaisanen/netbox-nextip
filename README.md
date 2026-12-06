@@ -40,7 +40,7 @@ stands for either.
   Typed alone, the VLAN follows from the prefix that holds it. It is refused
   when it is in use, outside the VLAN's prefixes, or the network, gateway or
   broadcast address. Addresses that exist in NetBox but are not in use are
-  offered in the field; picking one assigns it.
+  offered next to the field; picking one assigns it.
 - **Says where an address came from.** The change log entries of the
   interface, the address and the device name the rule or popup choice.
 - **Free means not in NetBox.** The next free address is one with no IP

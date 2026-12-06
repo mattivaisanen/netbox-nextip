@@ -106,9 +106,11 @@ primary* off, the button stays and offers the next address after each click.
 ## The Add IP popup
 
 When a rule matches, the popup starts at what the rule says; left as it is,
-*Add IP* does that. Every list only holds what the user may view.
+*Add IP* does that. Every list only holds what the user may view. It has
+three steps, and a line next to the *Add IP* button says what will be added
+where.
 
-At the top, two pills choose where the address goes:
+**1 · Interface**, two pills:
 
 - **Existing interface**: pick one of the device's interfaces. Only enabled
   interfaces that are not LAG members or trunks are listed; with none, the
@@ -121,10 +123,10 @@ At the top, two pills choose where the address goes:
 The pill starts at *Existing* when the device has exactly one such
 interface, otherwise at *New*.
 
-A second row of pills chooses where the address comes from:
+**2 · Address from**, two pills:
 
-- **From a VLAN** (the default): the lists below.
-- **From a prefix**: pick the **VRF** (empty is Global) and then the
+- **VLAN** (the default): the lists below.
+- **Prefix / VRF**: pick the **VRF** (empty is Global) and then the
   **Prefix**, for an address that has no VLAN, such as a link network, or
   one that is tied to a VRF. Only active IPv4 prefixes the device may use
   are listed: those without a scope, or scoped to its location (or one
@@ -162,8 +164,8 @@ first). With two or more groups there, you pick.
    prefix's network, gateway or broadcast address. It is checked again when
    you add it; if it was taken in the meantime, nothing is added.
 
-   The field also offers the addresses that exist in the VLAN but are not
-   in use: status *Active* or *Reserved*, on no interface, and not the NAT
+   The list next to the field offers the addresses that exist in the VLAN
+   (or prefix) but are not in use: status *Active* or *Reserved*, on no interface, and not the NAT
    outside address of another one (never a network, gateway or broadcast
    address, nor one in a populated range). Picking one assigns that address
    to the interface instead of creating a new one; it keeps its VRF,

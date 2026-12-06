@@ -101,9 +101,9 @@ object page). The popup's form has `hx-get` back to the same view on every
   keeps an empty choice the user made on purpose (the key is in the data,
   empty).
 - The preview is `plan_for(form.target, vlan)`: the object with the picked
-  site, at its own location, as `assign()` will see it. It is rendered with
-  `inc/plan_rows.html`; VLAN and prefix rows
-  need `ipam.view_vlan` / `ipam.view_prefix`.
+  site, at its own location, as `assign()` will see it. It is the one line
+  of `inc/plan_summary.html`; VLAN and prefix need `ipam.view_vlan` /
+  `ipam.view_prefix`. Fields are drawn by `inc/popup_field.html`.
 - `hx-params` leaves the CSRF token out of the reload's query string.
 - A typed address (`ip_address`) with no VLAN picked runs
   `AddIPForm.vlan_from_address()`: the smallest active prefixes that hold it
@@ -132,7 +132,8 @@ object page). The popup's form has `hx-get` back to the same view on every
   `name_from` keeps it, so the name follows the VLAN until it is edited.
 - `allocation.unassigned_addresses(vlan)` lists unused address objects
   (`REUSABLE_STATUSES`, no assigned object, no `nat_inside`, not reserved,
-  not in a child prefix or populated range) for the IP field's `<datalist>`.
+  not in a child prefix or populated range) for the `unused` select next to
+  the IP field; the form copies a picked one into `ip_address`.
   `check_address()` accepts one of them as `Suggestion.existing`;
   `assign.prepare_address()` then changes that object instead of creating
   one, and the permission check asks for `change` on it.

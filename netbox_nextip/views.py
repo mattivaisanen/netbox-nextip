@@ -107,14 +107,12 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
         plan = None
         unassigned = []
         if (form.vlan or form.picked_prefix) and not obj.primary_ip4_id:
-            # Addresses that exist there but are not in use: offered as choices for the IP field.
+            # Addresses that exist there but are not in use: offered next to the IP field.
             unassigned = unassigned_addresses(vlan=form.vlan, prefix=form.picked_prefix)
             visible = set(IPAddress.objects.restrict(request.user, 'view').filter(
                 pk__in=[ip.pk for ip in unassigned],
             ).values_list('pk', flat=True))
             unassigned = [ip for ip in unassigned if ip.pk in visible]
-            if unassigned:
-                form.fields['ip_address'].widget.attrs['list'] = 'nextip-unassigned'
             plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
             if plan.address and not form.address:
                 # Fill the field with the suggested address; typing over it picks another one.
