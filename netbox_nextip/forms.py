@@ -185,6 +185,9 @@ class AddIPForm(forms.Form):
     ip_address = forms.CharField(required=False, label=_('IP address'))
     ip_from = forms.CharField(required=False, widget=forms.HiddenInput)
     ip_suggested = forms.CharField(required=False, widget=forms.HiddenInput)
+    # The pencils next to the IP and interface name fields: checked, the field is open for typing.
+    ip_edit = forms.BooleanField(required=False)
+    name_edit = forms.BooleanField(required=False)
 
     def __init__(self, obj, user, data=None, confirm=False):
         data = data or {}
@@ -197,14 +200,22 @@ class AddIPForm(forms.Form):
         self.fields['interface_name'].widget.attrs.update({'class': 'form-control', 'placeholder': _('Interface name')})
         for name in ('mode', 'source'):
             self.fields[name].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
-        # An unused address picked from the list next to the IP field (not a form field): it goes into the field.
+        # An unused address picked from the list next to the IP field (not a form field): it goes into the
+        # field, which opens for it.
         picked = (data.get('unused') or '').strip()
         if picked:
-            self.data['ip_address'] = picked
-        # The IP field comes filled with the suggested address (views.AddIPPopupView, ip_suggested). Left as
-        # filled, it is no typed address: it follows the choices and is picked again when Add IP runs.
+            self.data.update(ip_address=picked, ip_edit='1')
+        # Locked (the default), the IP field holds the suggested address, greyed out: views.AddIPPopupView
+        # fills it in, it follows the choices and is picked again when Add IP runs. The pencil (ip_edit)
+        # opens it; an address typed there is used instead.
+        self.ip_locked = not self.data.get('ip_edit')
         typed = (self.data.get('ip_address') or '').strip()
-        self.address = typed if typed and typed != self.data.get('ip_suggested') else None
+        if self.ip_locked:
+            self.data.update(ip_address='', ip_suggested='')
+            lock_widget(self.fields['ip_address'])
+            self.address = None
+        else:
+            self.address = typed if typed and typed != self.data.get('ip_suggested') else None
         self.address_note = None  # why the typed address could not set the VLAN
 
         if obj.role_id:
@@ -336,37 +347,44 @@ class AddIPForm(forms.Form):
 
     def suggest_interface_name(self):
         """
-        New interface: fill in the name from the rule's template for the
-        picked VLAN, unless the user typed a name of their own. From a
-        prefix there is no template: a suggestion left over is cleared.
+        New interface: the name from the rule's template for the picked
+        VLAN. Locked (the default) the field holds that suggestion, greyed
+        out; the pencil (name_edit) opens it for a name of the user's own,
+        which then stays. From a prefix there is no template: the field is
+        open.
         """
+        self.name_locked = self.name_lockable = False
         if self.mode != self.NEW:
             return
-        typed = (self.data.get('interface_name') or '').strip()
-        if typed and typed != self.data.get('name_from'):
-            return  # the user's own name stays
         if self.source == self.FROM_PREFIX:
-            self.data.update(interface_name='', name_from='')
+            if self.data.get('interface_name') == self.data.get('name_from'):
+                self.data.update(interface_name='', name_from='')  # a VLAN suggestion left over
             return
-        if self.vlan is None:
-            return
-        rule = rule_for_vlan(self.target, self.vlan)
-        existing = set(self.obj.interfaces.values_list('name', flat=True))
-        # A rule whose template fails today's checks suggests nothing; the user types the name.
-        suggested = None if naming.check_interface_name(rule.interface_name) else naming.interface_name(rule, existing)
-        self.data.update(interface_name=suggested or '', name_from=suggested or '')
+        suggested = ''
+        if self.vlan is not None:
+            rule = rule_for_vlan(self.target, self.vlan)
+            existing = set(self.obj.interfaces.values_list('name', flat=True))
+            # A rule whose template fails today's checks suggests nothing; the user types the name.
+            if not naming.check_interface_name(rule.interface_name):
+                suggested = naming.interface_name(rule, existing) or ''
+        # Locked while waiting for a VLAN, or with a suggestion; nothing to suggest leaves it open.
+        self.name_lockable = self.vlan is None or bool(suggested)
+        self.name_locked = self.name_lockable and not self.data.get('name_edit')
+        typed = (self.data.get('interface_name') or '').strip()
+        if self.name_locked or not typed or typed == self.data.get('name_from'):
+            self.data.update(interface_name=suggested, name_from=suggested)
+        if self.name_locked:
+            lock_widget(self.fields['interface_name'])
 
     @property
     def name_is_suggested(self):
-        """True while the interface name is the one suggested from the VLAN (shown with a Suggested badge)."""
-        name = (self.data.get('interface_name') or '').strip()
-        return bool(name) and name == self.data.get('name_from')
+        """True while the interface name is the locked suggestion (shown with a Suggested badge)."""
+        return self.name_locked and bool(self.data.get('interface_name'))
 
     @property
     def ip_is_suggested(self):
-        """True while the IP field holds the suggested address (filled in by views.AddIPPopupView)."""
-        address = (self.data.get('ip_address') or '').strip()
-        return bool(address) and address == self.data.get('ip_suggested')
+        """True while the IP field holds the locked suggestion (filled in by views.AddIPPopupView)."""
+        return self.ip_locked and bool(self.data.get('ip_address'))
 
     def other_source_values(self):
         """
@@ -473,6 +491,13 @@ class AddIPForm(forms.Form):
             text = ' '.join(errors)
             parts.append(f'{self.fields[name].label}: {text}' if name in self.fields else text)
         return '; '.join(parts)
+
+
+def lock_widget(field):
+    """Grey out a suggested field and make it read-only, like netbox-naming-convention's Name field."""
+    field.widget.attrs.update({
+        'readonly': True, 'style': 'background-color: var(--tblr-secondary-bg); color: var(--tblr-secondary)',
+    })
 
 
 def interface_label(interface):

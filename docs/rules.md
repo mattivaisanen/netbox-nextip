@@ -116,8 +116,8 @@ where.
   interfaces that are not LAG members or trunks are listed; with none, the
   pill is off. An interface already in a VLAN only offers that VLAN.
 - **New interface**: the name is suggested from the VLAN by the rule's
-  interface name template (`Vlan{vid}` by default) and follows the VLAN
-  until you edit it. A name the device already has is refused; pick that
+  interface name template (`Vlan{vid}` by default), greyed out, and
+  follows the VLAN. The pencil next to it opens it for a name of your own. A name the device already has is refused; pick that
   interface under *Existing interface*.
 
 The pill starts at *Existing* when the device has exactly one such
@@ -154,8 +154,9 @@ one offered, or the only one at the narrowest place that has any: the
 location (deepest first), then the site, site group and region (deepest
 first). With two or more groups there, you pick.
 
-5. **IP address**: comes filled with the next free address, which follows
-   your choices until you type over it (or empty it). A typed
+5. **IP address**: holds the next free address, greyed out, and follows
+   your choices. The pencil next to it opens it for an address of your own;
+   the lock puts the suggestion back. A typed
    address with no VLAN picked sets the VLAN and VLAN group from the
    smallest active prefix that holds it; change the address and they follow
    again, pick a VLAN by hand and it stays. The address must be in an

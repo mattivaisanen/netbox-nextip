@@ -1,0 +1,15 @@
+{% load i18n %}
+{# A suggested text field, locked (greyed out, read-only) until its pencil is pressed, like #}
+{# netbox-naming-convention's Name field. The pencil is a checkbox (toggle), so the popup reloads with it. #}
+<div class="input-group">
+  {{ field }}
+  {% if suggested %}<span class="input-group-text"><span class="badge text-bg-success">{% trans "Suggested" %}</span></span>{% endif %}
+  {% if show_toggle %}
+    <input type="checkbox" class="btn-check" name="{{ toggle.html_name }}" id="{{ toggle.auto_id }}" value="1" autocomplete="off"{% if not locked %} checked{% endif %}>
+    <label class="btn btn-outline-secondary" for="{{ toggle.auto_id }}"
+           title="{% if locked %}{% trans 'Edit' %}{% else %}{% trans 'Use the suggestion' %}{% endif %}">
+      <i class="mdi {% if locked %}mdi-pencil{% else %}mdi-lock-outline{% endif %}" aria-hidden="true"></i>
+      <span class="visually-hidden">{% if locked %}{% trans 'Edit' %}{% else %}{% trans 'Use the suggestion' %}{% endif %}</span>
+    </label>
+  {% endif %}
+</div>

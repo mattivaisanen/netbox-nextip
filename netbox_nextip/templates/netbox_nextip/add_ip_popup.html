@@ -47,7 +47,7 @@
         {% if form.mode.value == 'existing' %}
           {% include 'netbox_nextip/inc/popup_field.html' with field=form.interface no_label=True %}
         {% else %}
-          {% include 'netbox_nextip/inc/popup_field.html' with field=form.interface_name no_label=True suggested=form.name_is_suggested %}
+          <div class="col-12">{% include 'netbox_nextip/inc/locked_field.html' with field=form.interface_name toggle=form.name_edit locked=form.name_locked show_toggle=form.name_lockable suggested=form.name_is_suggested %}</div>
         {% endif %}
       </div>
     </section>
@@ -76,15 +76,14 @@
 
     <section>
       <h6 class="text-uppercase text-secondary small fw-semibold mb-2">3 &middot; {% trans "IP address" %}</h6>
-      <div class="input-group">
-        {{ form.ip_address }}
-        {% if form.ip_is_suggested %}<span class="input-group-text"><span class="badge text-bg-success">{% trans "Suggested" %}</span></span>{% endif %}
-        {# Addresses that exist there but are not in use: picking one puts it in the field (forms.AddIPForm). #}
-        {% if unassigned %}<select name="unused" class="form-select no-ts flex-grow-0 w-auto" aria-label="{% trans 'Unused addresses' %}">
-          <option value="">{% blocktrans count counter=unassigned|length %}{{ counter }} unused{% plural %}{{ counter }} unused{% endblocktrans %}</option>
+      {# Addresses that exist there but are not in use: picking one puts it in the field (forms.AddIPForm). #}
+      {% if unassigned %}<div class="mb-2">
+        <select name="unused" class="form-select no-ts" aria-label="{% trans 'Unused addresses' %}">
+          <option value="">{% blocktrans count counter=unassigned|length %}{{ counter }} unused address{% plural %}{{ counter }} unused addresses{% endblocktrans %}</option>
           {% for ip in unassigned %}<option value="{{ ip.address.ip }}">{{ ip.address.ip }} &middot; {{ ip.get_status_display }}{% if ip.dns_name %}, {{ ip.dns_name }}{% endif %}</option>{% endfor %}
-        </select>{% endif %}
-      </div>
+        </select>
+      </div>{% endif %}
+      {% include 'netbox_nextip/inc/locked_field.html' with field=form.ip_address toggle=form.ip_edit locked=form.ip_locked show_toggle=True suggested=form.ip_is_suggested %}
     </section>
   </div>
 

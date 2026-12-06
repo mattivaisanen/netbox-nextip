@@ -132,17 +132,17 @@ class RuleTests(TestCase):
         IPAddress.objects.filter(address='10.1.10.5/24').update(status='deprecated')
         self.client.force_login(self.user)
         popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
-        page = self.client.get(popup, {'ip_address': '10.1.10.50'})
+        page = self.client.get(popup, {'ip_edit': '1', 'ip_address': '10.1.10.50'})
         self.assertRegex(page.content.decode(), rf'value="{self.vlan.pk}"\s+selected')
         self.assertContains(page, '10.1.10.50/24')
         for taken in ('10.1.10.5', '10.1.10.1', '10.1.10.255', '10.9.9.9'):
-            page = self.client.get(popup, {'vlan': self.vlan.pk, 'ip_address': taken})
+            page = self.client.get(popup, {'vlan': self.vlan.pk, 'ip_edit': '1', 'ip_address': taken})
             self.assertNotContains(page, 'name="address"')
 
         url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
-        self.client.post(url, {'popup': '1', 'vlan': self.vlan.pk, 'ip_address': '10.1.10.5'})
+        self.client.post(url, {'popup': '1', 'vlan': self.vlan.pk, 'ip_edit': '1', 'ip_address': '10.1.10.5'})
         self.assertEqual(IPAddress.objects.count(), 1)
-        self.client.post(url, {'popup': '1', 'ip_address': '10.1.10.50'})
+        self.client.post(url, {'popup': '1', 'ip_edit': '1', 'ip_address': '10.1.10.50'})
         self.device.refresh_from_db()
         self.assertEqual(str(self.device.primary_ip4.address), '10.1.10.50/24')
 
@@ -155,15 +155,16 @@ class RuleTests(TestCase):
         self.client.force_login(self.user)
         popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
         url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
-        # New interface: the name follows the VLAN until the user edits it.
-        self.assertContains(self.client.get(popup, {'mode': 'new', 'vlan': self.vlan.pk}), 'value="Vlan110"')
-        page = self.client.get(popup, {'mode': 'new', 'vlan': self.vlan.pk, 'interface_name': 'mgmt0',
-                                       'name_from': 'Vlan110'})
+        # New interface: the name is the locked suggestion until the pencil opens it.
+        locked = self.client.get(popup, {'mode': 'new', 'vlan': self.vlan.pk, 'interface_name': 'mgmt0'})
+        self.assertContains(locked, 'value="Vlan110"')
+        page = self.client.get(popup, {'mode': 'new', 'vlan': self.vlan.pk, 'name_edit': '1',
+                                       'interface_name': 'mgmt0', 'name_from': 'Vlan110'})
         self.assertContains(page, 'value="mgmt0"')
         # The unused 10.1.10.5 is offered, and assigning it changes that object.
         self.assertContains(page, '<option value="10.1.10.5">')
-        self.client.post(url, {'popup': '1', 'mode': 'new', 'vlan': self.vlan.pk, 'interface_name': 'mgmt0',
-                               'ip_address': '10.1.10.5'})
+        self.client.post(url, {'popup': '1', 'mode': 'new', 'vlan': self.vlan.pk, 'name_edit': '1',
+                               'interface_name': 'mgmt0', 'ip_edit': '1', 'ip_address': '10.1.10.5'})
         self.device.refresh_from_db()
         ip = self.device.primary_ip4
         self.assertEqual((str(ip.address), ip.assigned_object.name, IPAddress.objects.count()),
@@ -187,7 +188,7 @@ class RuleTests(TestCase):
         self.client.force_login(self.user)
         popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
         # A typed address picks the prefix that holds it in the chosen VRF.
-        page = self.client.get(popup, {'source': 'prefix', 'vrf': vrf.pk, 'ip_address': '192.0.2.2'})
+        page = self.client.get(popup, {'source': 'prefix', 'vrf': vrf.pk, 'ip_edit': '1', 'ip_address': '192.0.2.2'})
         self.assertRegex(page.content.decode(), rf'value="{linknet.pk}"\s+selected')
 
         url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
