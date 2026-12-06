@@ -40,6 +40,8 @@
       {% if field.name == 'mode' or field.name == 'source' %}
       {% elif field.name == 'interface' and form.mode.value != 'existing' %}
       {% elif field.name == 'interface_name' and form.mode.value != 'new' %}
+      {% elif field.name == 'interface_name' %}{% include 'netbox_nextip/inc/suggested_field.html' with suggested=form.name_is_suggested %}
+      {% elif field.name == 'ip_address' %}{% include 'netbox_nextip/inc/suggested_field.html' with suggested=form.ip_is_suggested %}
       {% else %}{% render_field field %}{% endif %}
     {% endfor %}
     {# Unused addresses that exist in the VLAN: choices for the IP field, which still takes any address. #}

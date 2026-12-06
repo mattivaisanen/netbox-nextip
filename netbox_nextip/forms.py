@@ -180,15 +180,9 @@ class AddIPForm(forms.Form):
     location = forms.ModelChoiceField(queryset=Location.objects.none(), required=False, label=_('Location'))
     vlan_group = forms.ModelChoiceField(queryset=VLANGroup.objects.none(), required=False, label=_('VLAN group'))
     vlan = forms.ModelChoiceField(queryset=VLAN.objects.none(), required=False, label=_('VLAN'))
-    interface_name = forms.CharField(
-        required=False, max_length=64, label=_('Interface name'),
-        help_text=_('Suggested from the VLAN.'),
-    )
+    interface_name = forms.CharField(required=False, max_length=64, label=_('Interface name'))
     name_from = forms.CharField(required=False, widget=forms.HiddenInput)
-    ip_address = forms.CharField(
-        required=False, label=_('IP address'),
-        help_text=_('Suggested; type over it for another one.'),
-    )
+    ip_address = forms.CharField(required=False, label=_('IP address'))
     ip_from = forms.CharField(required=False, widget=forms.HiddenInput)
     ip_suggested = forms.CharField(required=False, widget=forms.HiddenInput)
 
@@ -357,6 +351,18 @@ class AddIPForm(forms.Form):
         # A rule whose template fails today's checks suggests nothing; the user types the name.
         suggested = None if naming.check_interface_name(rule.interface_name) else naming.interface_name(rule, existing)
         self.data.update(interface_name=suggested or '', name_from=suggested or '')
+
+    @property
+    def name_is_suggested(self):
+        """True while the interface name is the one suggested from the VLAN (shown with a Suggested badge)."""
+        name = (self.data.get('interface_name') or '').strip()
+        return bool(name) and name == self.data.get('name_from')
+
+    @property
+    def ip_is_suggested(self):
+        """True while the IP field holds the suggested address (filled in by views.AddIPPopupView)."""
+        address = (self.data.get('ip_address') or '').strip()
+        return bool(address) and address == self.data.get('ip_suggested')
 
     def other_source_values(self):
         """
