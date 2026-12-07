@@ -7,11 +7,13 @@ from django.views.generic import View
 
 from core.signals import clear_events
 from dcim.models import Device
+from ipam.models import IPAddress
 from netbox.views import generic
 from utilities.views import ConditionalLoginRequiredMixin, register_model_view
 from virtualization.models import VirtualMachine
 
 from . import filtersets, forms, tables
+from .allocation import unassigned_addresses
 from .assign import assign, permissions_for, urls_for
 from .models import IPRule
 from .plan import plan_for, view_flags
@@ -103,15 +105,29 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
         # Plan like Add IP will: with the site saved, at the object's own location. Nothing to plan once
         # the object has a primary IPv4 (the popup was opened from an old page).
         plan = None
-        if form.vlan and not obj.primary_ip4_id:
-            plan = plan_for(form.target, vlan=form.vlan, address=form.address)
+        unassigned = []
+        if (form.vlan or form.picked_prefix) and not obj.primary_ip4_id:
+            # Addresses that exist there but are not in use: offered next to the IP field.
+            unassigned = unassigned_addresses(vlan=form.vlan, prefix=form.picked_prefix)
+            visible = set(IPAddress.objects.restrict(request.user, 'view').filter(
+                pk__in=[ip.pk for ip in unassigned],
+            ).values_list('pk', flat=True))
+            unassigned = [ip for ip in unassigned if ip.pk in visible]
+            plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
+            if plan.suggestion and plan.suggestion.address and not form.address:
+                # Fill the field with the suggested address (also while the interface is still missing);
+                # the pencil opens it for another one.
+                suggested = plan.suggestion.address.split('/')[0]
+                form.data.update(ip_address=suggested, ip_suggested=suggested)
+        form.mark_missing()
         add_url, popup_url = urls_for(obj)
         return render(request, 'netbox_nextip/add_ip_popup.html', {
             'object': obj,
             'form': form,
             'rule': IPRule.for_object(obj),
             'plan': plan,
-            'waiting': form.missing(),
+            'unassigned': unassigned,
+            'waiting': bool(form.missing()),
             'add_url': add_url,
             'popup_url': popup_url,
             **view_flags(plan, request.user),

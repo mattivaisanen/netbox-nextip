@@ -11,6 +11,40 @@ New:
   rules). Empty means any role. A rule with roles wins over one without at
   equal priority and scope. A rule whose last role is deleted is disabled.
   Run `manage.py migrate netbox_nextip`.
+- The Add IP popup has *New interface* / *Existing interface* pills at the
+  top. *Existing* lists the device's interfaces that can take an address;
+  one already in a VLAN only offers that VLAN. *New* suggests the name from
+  the rule's template (`Vlan{vid}` by default) and lets you edit it.
+- The popup's IP address field holds the next free address, marked
+  *Suggested* and locked (as is a suggested interface name); the pencil
+  next to it opens it for another one, the lock puts the suggestion back.
+  A list next to it offers the addresses that exist in the VLAN but are not
+  in use (active or reserved, on no interface, not a NAT outside address).
+  Add IP assigns that address instead of creating a new one, and gives it
+  the rule's status.
+- The popup can take the address from a prefix instead of a VLAN (*Prefix /
+  VRF*: VRF, then prefix), for link networks and VRF prefixes with no
+  VLAN. The interface's VLAN is then left alone.
+- NetBox's *Add device* and *Add virtual machine* forms have an *IP
+  Address* section that adds the address as soon as the object is created,
+  with the same rules and checks as Add IP. The VLAN comes first (empty: no
+  address) and fills in the new interface's name and the next free address,
+  both editable.
+  Interface: new or, for devices, one from the device type's interface
+  templates. Address: next free, typed, or an existing unused one
+  (`/api/plugins/nextip/unassigned-addresses/`). When the address can't be
+  added, nothing is created.
+
+Changed:
+
+- The Add IP popup is laid out in three steps (interface, address source,
+  address), with pills of equal width and a one-line summary next to the
+  button instead of the preview table.
+- The *Next IP* card on device and VM pages is gone. *Add IP address* in
+  the button bar now opens the popup, which shows what the rule would do,
+  and shows while the device has no primary IPv4.
+- In a /30 both hosts can be handed out; only network and broadcast are
+  kept out (before: the first host too, as a gateway).
 
 Fixed:
 

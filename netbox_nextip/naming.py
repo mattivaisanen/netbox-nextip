@@ -43,12 +43,13 @@ def dns_name(rule, obj, interface_name):
         # No name, or one with nothing left as a DNS label ('...'): no DNS name, rather than the bare domain.
         return ''
     site = getattr(obj, 'site', None)
+    vlan = rule.vlan if rule.vlan_id else None  # None for an address from a prefix
     name = rule.dns_name.format(
         # A device named as an FQDN keeps its dots: 'sw1.lab' stays 'sw1.lab'.
         device=device,
         interface=_label(interface_name),
-        vid=rule.vlan.vid,
-        vlan=_label(rule.vlan.name),
+        vid=vlan.vid if vlan else '',
+        vlan=_label(vlan.name) if vlan else '',
         site=site.slug if site else '',
     ).lower()
     # An empty field (a VM without a site) or a stray dot in a device name leaves empty labels:

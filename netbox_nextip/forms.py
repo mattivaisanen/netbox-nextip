@@ -3,8 +3,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
-from dcim.models import DeviceRole, DeviceType, Location, Region, Site, SiteGroup
-from ipam.models import VLAN, VLANGroup
+from dcim.models import DeviceRole, DeviceType, Interface, Location, Region, Site, SiteGroup
+from ipam.models import Prefix, VLAN, VLANGroup, VRF
 from netbox.forms import NetBoxModelFilterSetForm, NetBoxModelForm
 from utilities.forms.fields import DynamicModelChoiceField, DynamicModelMultipleChoiceField
 from utilities.forms.rendering import FieldSet
@@ -12,10 +12,11 @@ from utilities.forms.utils import get_field_value
 from utilities.forms.widgets import HTMXSelect
 from virtualization.models import Cluster
 
+from . import naming
 from .allocation import containing_prefixes, parse_address
 from .choices import RuleObjectChoices
 from .models import IPRule
-from .plan import available_vlans, is_device, placed
+from .plan import available_prefixes, available_vlans, is_device, placed, rule_for_vlan, usable_interface
 
 
 def _help(field):
@@ -140,19 +141,54 @@ class AddIPForm(forms.Form):
     A typed address with no VLAN picked sets the VLAN and VLAN group from
     the smallest prefix that holds it (vlan_from_address()). ip_from keeps
     the address that did so: when the address changes, they follow it
-    again; a VLAN the user picks by hand stays.
+    again; a VLAN the user picks by hand stays. The field itself comes
+    filled with the suggested address; ip_suggested keeps it, so an
+    address left as filled is not counted as typed.
+
+    The pills at the top choose where the address goes (mode):
+    - Existing interface: pick one of the object's interfaces. One that is
+      already in a VLAN only offers that VLAN.
+    - New interface: the name is suggested from the VLAN by the rule's
+      template (Vlan{vid} by default) and may be edited. name_from keeps
+      the suggestion: while the name is the suggestion, it follows the
+      VLAN; a name the user typed stays.
+
+    A second row of pills chooses where the address comes from (source):
+    a VLAN, as above, or one prefix (VRF, then prefix), such as a link
+    network with no VLAN. From a prefix, the interface's VLAN is left alone
+    and a new interface's name is typed.
     """
+    NEW, EXISTING = 'new', 'existing'
+    FROM_VLAN, FROM_PREFIX = 'vlan', 'prefix'
+    missing_names = ()  # set by mark_missing()
+
     # In the order the popup shows them: each narrows down the ones below.
     role = forms.ModelChoiceField(queryset=DeviceRole.objects.none(), required=False, label=_('Role'))
     site = forms.ModelChoiceField(queryset=Site.objects.none(), required=False, label=_('Site'))
+    mode = forms.ChoiceField(
+        choices=((NEW, _('New interface')), (EXISTING, _('Existing interface'))), required=False,
+        widget=forms.RadioSelect, label=_('Interface'),
+    )
+    interface = forms.ModelChoiceField(queryset=Interface.objects.none(), required=False, label=_('Interface'))
+    source = forms.ChoiceField(
+        choices=((FROM_VLAN, _('VLAN')), (FROM_PREFIX, _('Prefix / VRF'))), required=False,
+        widget=forms.RadioSelect, label=_('Address'),
+    )
+    vrf = forms.ModelChoiceField(
+        queryset=VRF.objects.none(), required=False, label=_('VRF'), empty_label=_('Global'),
+    )
+    prefix = forms.ModelChoiceField(queryset=Prefix.objects.none(), required=False, label=_('Prefix'))
     location = forms.ModelChoiceField(queryset=Location.objects.none(), required=False, label=_('Location'))
     vlan_group = forms.ModelChoiceField(queryset=VLANGroup.objects.none(), required=False, label=_('VLAN group'))
     vlan = forms.ModelChoiceField(queryset=VLAN.objects.none(), required=False, label=_('VLAN'))
-    ip_address = forms.CharField(
-        required=False, label=_('IP address'),
-        help_text=_('Optional. Empty: the next free address. Typed alone, the VLAN follows from its prefix.'),
-    )
+    interface_name = forms.CharField(required=False, max_length=64, label=_('Interface name'))
+    name_from = forms.CharField(required=False, widget=forms.HiddenInput)
+    ip_address = forms.CharField(required=False, label=_('IP address'))
     ip_from = forms.CharField(required=False, widget=forms.HiddenInput)
+    ip_suggested = forms.CharField(required=False, widget=forms.HiddenInput)
+    # The pencils next to the IP and interface name fields: checked, the field is open for typing.
+    ip_edit = forms.BooleanField(required=False)
+    name_edit = forms.BooleanField(required=False)
 
     def __init__(self, obj, user, data=None, confirm=False):
         data = data or {}
@@ -162,7 +198,25 @@ class AddIPForm(forms.Form):
         for field in self.fields.values():
             field.widget.attrs['class'] = 'form-select no-ts'
         self.fields['ip_address'].widget.attrs.update({'class': 'form-control', 'placeholder': _('next free')})
-        self.address = (self.data.get('ip_address') or '').strip() or None
+        self.fields['interface_name'].widget.attrs.update({'class': 'form-control', 'placeholder': _('Interface name')})
+        for name in ('mode', 'source'):
+            self.fields[name].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
+        # An unused address picked from the list next to the IP field (not a form field): it goes into the
+        # field, which opens for it.
+        picked = (data.get('unused') or '').strip()
+        if picked:
+            self.data.update(ip_address=picked, ip_edit='1')
+        # Locked (the default), the IP field holds the suggested address, greyed out: views.AddIPPopupView
+        # fills it in, it follows the choices and is picked again when Add IP runs. The pencil (ip_edit)
+        # opens it; an address typed there is used instead.
+        self.ip_locked = not self.data.get('ip_edit')
+        typed = (self.data.get('ip_address') or '').strip()
+        if self.ip_locked:
+            self.data.update(ip_address='', ip_suggested='')
+            lock_widget(self.fields['ip_address'])
+            self.address = None
+        else:
+            self.address = typed if typed and typed != self.data.get('ip_suggested') else None
         self.address_note = None  # why the typed address could not set the VLAN
 
         if obj.role_id:
@@ -178,15 +232,35 @@ class AddIPForm(forms.Form):
 
         # Where the object will be once Add IP saves the site: the preview plans for this.
         self.target = placed(obj, site)
-        # The same, at the location picked as filter: the VLANs on offer.
-        self.probe = placed(obj, site)
-        if is_device(obj) and obj.location_id:
+        self.mode, self.interface = self.choose_interface(user)
+
+        # Where the address comes from: a VLAN (the default), or one prefix of some VRF.
+        self.source = self.data.get('source')
+        if self.source not in (self.FROM_VLAN, self.FROM_PREFIX):
+            self.source = self.data['source'] = self.FROM_VLAN
+        # picked_prefix, not prefix: Form.prefix is Django's field-name prefix.
+        if self.source == self.FROM_PREFIX:
+            for name in ('location', 'vlan_group', 'vlan'):
+                self.fields.pop(name, None)
+            self.vlan = None
+            self.picked_prefix = self.setup_prefix(user, site)
+        else:
+            del self.fields['vrf'], self.fields['prefix']
+            self.picked_prefix = None
+            self.setup_vlan(user, site)
+        self.suggest_interface_name()
+
+    def setup_vlan(self, user, site):
+        """The location, VLAN group and VLAN lists, and self.vlan: the address comes from a VLAN."""
+        # The object at the location picked as filter: the VLANs on offer.
+        self.probe = placed(self.obj, site)
+        if is_device(self.obj) and self.obj.location_id:
             locations = Location.objects.restrict(user, 'view').filter(
-                pk__in=obj.location.get_ancestors(include_self=True).values('pk'),
+                pk__in=self.obj.location.get_ancestors(include_self=True).values('pk'),
             )
             self.fields['location'].queryset = locations
             # The device's own location until the user picks another one or none.
-            own = locations.filter(pk=obj.location_id).first()  # None when the user may not view it
+            own = locations.filter(pk=self.obj.location_id).first()  # None when the user may not view it
             self.probe.location = self.choose('location', locations, default=own)
         else:
             # VMs have no location; a device without one has nothing to narrow down.
@@ -194,6 +268,10 @@ class AddIPForm(forms.Form):
 
         # A VM without a site first needs one picked.
         vlans = available_vlans(self.probe).restrict(user, 'view') if site else VLAN.objects.none()
+        # An interface already in a VLAN only takes that VLAN (plan.takes_vlan()).
+        interface_vlan = self.interface.untagged_vlan if self.interface else None
+        if interface_vlan is not None:
+            vlans = vlans.filter(pk=interface_vlan.pk)
         groups = VLANGroup.objects.restrict(user, 'view').filter(pk__in=vlans.values('group')).order_by('name')
         self.fields['vlan_group'].queryset = groups
         moved = self.data.get('ip_from') and self.data['ip_from'] != self.address
@@ -204,6 +282,12 @@ class AddIPForm(forms.Form):
         # when one group is the narrowest fit (narrowest_group()).
         rule = IPRule.for_object(self.target) if site else None
         rule_vlan = vlans.filter(pk=rule.vlan_id).first() if rule else None
+        if interface_vlan is not None:
+            rule_vlan = vlans.first()  # the interface's own VLAN, if the object may use it
+            if rule_vlan is None:
+                self.address_note = _('Interface {interface} is in VLAN {vlan}, which is not available here.').format(
+                    interface=self.interface, vlan=interface_vlan,
+                )
         default_group = rule_vlan.group if rule_vlan else narrowest_group(groups, self.probe)
         group = self.choose('vlan_group', groups, default=default_group)
         if group:
@@ -211,6 +295,111 @@ class AddIPForm(forms.Form):
         vlans = vlans.select_related('group').order_by('vid')
         self.fields['vlan'].queryset = vlans
         self.vlan = self.choose('vlan', vlans, default=rule_vlan)
+
+    def setup_prefix(self, user, site):
+        """
+        The VRF and prefix lists: the address comes from one prefix (a link
+        network, or a prefix of a VRF), with or without a VLAN. Returns the
+        picked prefix. Only prefixes the object may use are offered
+        (plan.available_prefixes()). A typed address with no prefix picked
+        picks the smallest offered prefix that holds it (ip_from as for VLANs).
+        """
+        vrfs = VRF.objects.restrict(user, 'view').order_by('name')
+        self.fields['vrf'].queryset = vrfs
+        vrf = self.pick('vrf', vrfs)
+        prefixes = available_prefixes(self.target).restrict(user, 'view').filter(vrf=vrf).order_by('prefix')
+        self.fields['prefix'].queryset = prefixes
+        self.fields['prefix'].label_from_instance = prefix_label
+        moved = self.data.get('ip_from') and self.data['ip_from'] != self.address
+        if self.address and (moved or not self.pick('prefix', prefixes)):
+            address = parse_address(self.address)
+            holding = [prefix for prefix in prefixes if address is not None and address in prefix.prefix]
+            if holding:
+                smallest = max(holding, key=lambda prefix: prefix.prefix.prefixlen)
+                self.data.update(prefix=str(smallest.pk), ip_from=self.address)
+            else:
+                self.address_note = _('No prefix offered here holds {address}; pick the prefix.').format(
+                    address=self.address,
+                )
+        return self.pick('prefix', prefixes)
+
+    def choose_interface(self, user):
+        """
+        (mode, interface): the pill picked (default: Existing when the
+        object has exactly one usable interface, else New) and the picked
+        existing interface, or None. Only usable interfaces are offered
+        (plan.usable_interface()); with none, the Existing pill is disabled.
+        """
+        interfaces = self.obj.interfaces.restrict(user, 'view').select_related('untagged_vlan').order_by('name')
+        usable = [interface.pk for interface in interfaces if usable_interface(interface)]
+        interfaces = interfaces.filter(pk__in=usable)
+        self.fields['interface'].queryset = interfaces
+        self.fields['interface'].label_from_instance = interface_label
+        self.can_pick_interface = bool(usable)
+
+        mode = self.data.get('mode')
+        if mode not in (self.NEW, self.EXISTING) or not usable:
+            mode = self.EXISTING if len(usable) == 1 else self.NEW
+            self.data['mode'] = mode
+        if mode == self.NEW:
+            return mode, None
+        only = interfaces.first() if len(usable) == 1 else None
+        return mode, self.choose('interface', interfaces, default=only)
+
+    def suggest_interface_name(self):
+        """
+        New interface: the name from the rule's template for the picked
+        VLAN. Locked (the default) the field holds that suggestion, greyed
+        out; the pencil (name_edit) opens it for a name of the user's own,
+        which then stays. From a prefix there is no template: the field is
+        open.
+        """
+        self.name_locked = self.name_lockable = False
+        if self.mode != self.NEW:
+            return
+        if self.source == self.FROM_PREFIX:
+            if self.data.get('interface_name') == self.data.get('name_from'):
+                self.data.update(interface_name='', name_from='')  # a VLAN suggestion left over
+            return
+        suggested = ''
+        if self.vlan is not None:
+            rule = rule_for_vlan(self.target, self.vlan)
+            existing = set(self.obj.interfaces.values_list('name', flat=True))
+            # A rule whose template fails today's checks suggests nothing; the user types the name.
+            if not naming.check_interface_name(rule.interface_name):
+                suggested = naming.interface_name(rule, existing) or ''
+        # Locked while waiting for a VLAN, or with a suggestion; nothing to suggest leaves it open.
+        self.name_lockable = self.vlan is None or bool(suggested)
+        self.name_locked = self.name_lockable and not self.data.get('name_edit')
+        typed = (self.data.get('interface_name') or '').strip()
+        if self.name_locked or not typed or typed == self.data.get('name_from'):
+            self.data.update(interface_name=suggested, name_from=suggested)
+        if self.name_locked:
+            lock_widget(self.fields['interface_name'])
+
+    @property
+    def name_is_suggested(self):
+        """True while the interface name is the locked suggestion (shown with a Suggested badge)."""
+        return self.name_locked and bool(self.data.get('interface_name'))
+
+    @property
+    def ip_is_suggested(self):
+        """True while the IP field holds the locked suggestion (filled in by views.AddIPPopupView)."""
+        return self.ip_locked and bool(self.data.get('ip_address'))
+
+    def other_source_values(self):
+        """
+        (name, value) of the other source's choices, which the popup keeps
+        as hidden inputs, so switching between VLAN and prefix loses nothing.
+        """
+        names = ('location', 'vlan_group', 'vlan', 'vrf', 'prefix')
+        return [(name, self.data[name]) for name in names if name not in self.fields and self.data.get(name)]
+
+    def interface_choice(self):
+        """The interface and prefix the popup chose, as keyword arguments for plan.plan_for()."""
+        if self.mode == self.EXISTING:
+            return {'interface': self.interface, 'prefix': self.picked_prefix}
+        return {'interface_name': (self.data.get('interface_name') or '').strip() or None, 'prefix': self.picked_prefix}
 
     def vlan_from_address(self, vlans):
         """
@@ -264,21 +453,46 @@ class AddIPForm(forms.Form):
         return queryset.filter(pk=value).first()
 
     def missing(self):
-        """Labels of what the popup still needs before Add IP can do anything."""
+        """
+        Names of the fields the popup still needs before Add IP can do
+        anything. The popup marks them as required (mark_missing()).
+        """
         names = [
             name for name in ('site', 'role')
             if name in self.fields and not self.pick(name, self.fields[name].queryset)
         ]
-        if self.vlan is None:
+        if self.mode == self.EXISTING and self.interface is None:
+            names.append('interface')
+        if self.source == self.FROM_PREFIX:
+            if self.picked_prefix is None:
+                names.append('prefix')
+        elif self.vlan is None:
             names.append('vlan')
-        return [str(self.fields[name].label) for name in names]
+        typed_name = (self.data.get('interface_name') or '').strip()
+        if (self.vlan or self.picked_prefix) and self.mode == self.NEW and not typed_name:
+            names.append('interface_name')
+        return names
+
+    def mark_missing(self):
+        """Mark the fields still needed the way NetBox marks a required field (red, "Required")."""
+        self.missing_names = self.missing()
+        for name in self.missing_names:
+            widget = self.fields[name].widget
+            widget.attrs['class'] = widget.attrs.get('class', '') + ' is-invalid'
 
     def clean(self):
         data = super().clean()
         if self.confirm:
-            for name in ('site', 'role', 'vlan'):
+            needed = ['site', 'role', 'vlan' if self.source == self.FROM_VLAN else 'prefix']
+            needed.append('interface' if self.mode == self.EXISTING else 'interface_name')
+            for name in needed:
                 if name in self.fields and not data.get(name):
                     self.add_error(name, _('Required.'))
+        # Only the chosen pill's answer goes to Add IP.
+        if self.mode == self.EXISTING:
+            data['interface_name'] = ''
+        else:
+            data['interface'] = None
         return data
 
     def error_text(self):
@@ -288,6 +502,28 @@ class AddIPForm(forms.Form):
             text = ' '.join(errors)
             parts.append(f'{self.fields[name].label}: {text}' if name in self.fields else text)
         return '; '.join(parts)
+
+
+def lock_widget(field):
+    """Grey out a suggested field and make it read-only, like netbox-naming-convention's Name field."""
+    field.widget.attrs.update({
+        'readonly': True, 'style': 'background-color: var(--tblr-secondary-bg); color: var(--tblr-secondary)',
+    })
+
+
+def interface_label(interface):
+    """An interface in the popup's list: 'eth0 (VLAN 100)' when it is in a VLAN."""
+    if interface.untagged_vlan_id:
+        return f'{interface.name} (VLAN {interface.untagged_vlan.vid})'
+    return interface.name
+
+
+def prefix_label(prefix):
+    """A prefix in the popup's list: '10.0.0.0/30 (VLAN 100, uplink)'."""
+    notes = [f'VLAN {prefix.vlan.vid}'] if prefix.vlan_id else []
+    if prefix.description:
+        notes.append(prefix.description)
+    return f'{prefix.prefix} ({", ".join(notes)})' if notes else str(prefix.prefix)
 
 
 def possible_sites(vm):

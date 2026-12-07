@@ -10,7 +10,7 @@ from django.urls import reverse
 from core.models import ObjectType
 from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Region, Site
 from extras.models import Tag
-from ipam.models import IPAddress, Prefix, VLAN, VLANGroup
+from ipam.models import IPAddress, Prefix, VLAN, VLANGroup, VRF
 
 from ..assign import assign
 from ..models import IPRule
@@ -128,21 +128,76 @@ class RuleTests(TestCase):
     def test_typed_address(self):
         """A typed address alone picks the VLAN from its prefix; taken or reserved ones are refused."""
         self.rule('city', region=self.city)
+        # A deprecated address counts as in use (an unused active one could be picked).
+        IPAddress.objects.filter(address='10.1.10.5/24').update(status='deprecated')
         self.client.force_login(self.user)
         popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
-        page = self.client.get(popup, {'ip_address': '10.1.10.50'})
+        page = self.client.get(popup, {'ip_edit': '1', 'ip_address': '10.1.10.50'})
         self.assertRegex(page.content.decode(), rf'value="{self.vlan.pk}"\s+selected')
         self.assertContains(page, '10.1.10.50/24')
         for taken in ('10.1.10.5', '10.1.10.1', '10.1.10.255', '10.9.9.9'):
-            page = self.client.get(popup, {'vlan': self.vlan.pk, 'ip_address': taken})
+            page = self.client.get(popup, {'vlan': self.vlan.pk, 'ip_edit': '1', 'ip_address': taken})
             self.assertNotContains(page, 'name="address"')
 
         url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
-        self.client.post(url, {'popup': '1', 'vlan': self.vlan.pk, 'ip_address': '10.1.10.5'})
+        self.client.post(url, {'popup': '1', 'vlan': self.vlan.pk, 'ip_edit': '1', 'ip_address': '10.1.10.5'})
         self.assertEqual(IPAddress.objects.count(), 1)
-        self.client.post(url, {'popup': '1', 'ip_address': '10.1.10.50'})
+        self.client.post(url, {'popup': '1', 'ip_edit': '1', 'ip_address': '10.1.10.50'})
         self.device.refresh_from_db()
         self.assertEqual(str(self.device.primary_ip4.address), '10.1.10.50/24')
+
+    @override_settings(LOGIN_REQUIRED=True, EXEMPT_VIEW_PERMISSIONS=['*'])
+    def test_popup_interface_choice(self):
+        """
+        The popup's pills: a new interface with an edited name, or an existing
+        interface; an unused existing address is assigned, not created again.
+        """
+        self.client.force_login(self.user)
+        popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
+        url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
+        # New interface: the name is the locked suggestion until the pencil opens it.
+        locked = self.client.get(popup, {'mode': 'new', 'vlan': self.vlan.pk, 'interface_name': 'mgmt0'})
+        self.assertContains(locked, 'value="Vlan110"')
+        page = self.client.get(popup, {'mode': 'new', 'vlan': self.vlan.pk, 'name_edit': '1',
+                                       'interface_name': 'mgmt0', 'name_from': 'Vlan110'})
+        self.assertContains(page, 'value="mgmt0"')
+        # The unused 10.1.10.5 is offered, and assigning it changes that object.
+        self.assertContains(page, '<option value="10.1.10.5">')
+        self.client.post(url, {'popup': '1', 'mode': 'new', 'vlan': self.vlan.pk, 'name_edit': '1',
+                               'interface_name': 'mgmt0', 'ip_edit': '1', 'ip_address': '10.1.10.5'})
+        self.device.refresh_from_db()
+        ip = self.device.primary_ip4
+        self.assertEqual((str(ip.address), ip.assigned_object.name, IPAddress.objects.count()),
+                         ('10.1.10.5/24', 'mgmt0', 1))
+
+        # Existing interface: the address goes on the picked one, in its own VLAN.
+        other = Device.objects.create(name='ap2', site=self.site, device_type=self.ap, role=self.role)
+        eth0 = Interface.objects.create(device=other, name='eth0', type='1000base-t', mode='access',
+                                        untagged_vlan=self.vlan)
+        Interface.objects.create(device=other, name='eth1', type='1000base-t')
+        url = reverse('plugins:netbox_nextip:add_ip_device', args=[other.pk])
+        self.client.post(url, {'popup': '1', 'mode': 'existing', 'interface': eth0.pk})
+        other.refresh_from_db()
+        self.assertEqual((other.primary_ip4.assigned_object, str(other.primary_ip4.address)), (eth0, '10.1.10.6/24'))
+
+    @override_settings(LOGIN_REQUIRED=True, EXEMPT_VIEW_PERMISSIONS=['*'])
+    def test_address_from_prefix(self):
+        """A link network of a VRF with no VLAN: both /30 hosts are usable and no VLAN is set."""
+        vrf = VRF.objects.create(name='Transit')
+        linknet = Prefix.objects.create(prefix='192.0.2.0/30', vrf=vrf)
+        self.client.force_login(self.user)
+        popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
+        # A typed address picks the prefix that holds it in the chosen VRF.
+        page = self.client.get(popup, {'source': 'prefix', 'vrf': vrf.pk, 'ip_edit': '1', 'ip_address': '192.0.2.2'})
+        self.assertRegex(page.content.decode(), rf'value="{linknet.pk}"\s+selected')
+
+        url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
+        self.client.post(url, {'popup': '1', 'mode': 'new', 'source': 'prefix', 'vrf': vrf.pk,
+                               'prefix': linknet.pk, 'interface_name': 'uplink'})
+        self.device.refresh_from_db()
+        ip = self.device.primary_ip4
+        self.assertEqual((str(ip.address), ip.vrf, ip.assigned_object.name), ('192.0.2.1/30', vrf, 'uplink'))
+        self.assertIsNone(ip.assigned_object.untagged_vlan)
 
     def test_prepare_uninstall(self):
         """Tag assignments and tags only for IP rules go; the rule and other objects stay."""

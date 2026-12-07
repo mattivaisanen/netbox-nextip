@@ -1,0 +1,7 @@
+{% load i18n %}
+{# One popup field (a select) with its label above it, unless no_label, and "Required" while it is missing. #}
+<div class="{{ width|default:'col-12' }}">
+  {% if not no_label %}<label class="form-label mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>{% endif %}
+  {{ field }}
+  {% if field.name in form.missing_names %}<div class="invalid-feedback d-block">{% trans "Required" %}</div>{% endif %}
+</div>

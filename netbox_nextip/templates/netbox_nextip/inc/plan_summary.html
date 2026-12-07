@@ -1,0 +1,28 @@
+{% load i18n %}
+{# One-line summary of what Add IP will do (a plan.Plan), shown next to the button. While a field is #}
+{# still needed (outlined by forms.AddIPForm.mark_missing()), only the address so far, without a message. #}
+{% if object.primary_ip4 %}
+  <span class="text-secondary">{% blocktrans with ip=object.primary_ip4 %}Nothing to add: the primary IPv4 is {{ ip }} already.{% endblocktrans %}</span>
+{% elif waiting %}
+  {% if plan.suggestion.address %}<span class="font-monospace text-secondary">{{ plan.suggestion.address }}</span>{% endif %}
+{% elif plan.address %}
+  <div class="font-monospace">
+    {{ plan.address }} &rarr; {% if plan.interface %}{{ plan.interface }}{% else %}{{ plan.interface_name }} <span class="badge text-bg-secondary">{% trans "new" %}</span>{% endif %}
+    {% if plan.suggestion.existing %}<span class="badge text-bg-info">{% trans "exists, not in use" %}</span>{% endif %}
+  </div>
+  <div class="small text-secondary">
+    {% if plan.suggestion.prefix and can_view_prefix %}{% trans "from" %} {{ plan.suggestion.range|default:plan.suggestion.prefix }}{% endif %}
+    {% if can_view_vlan %} &middot; {% trans "VLAN" %} {{ plan.rule.vlan.vid }}{% endif %}
+    {% if plan.rule.pk %} &middot; {% trans "rule" %} {% if perms.netbox_nextip.view_iprule %}<a href="{{ plan.rule.get_absolute_url }}">{{ plan.rule }}</a>{% else %}{{ plan.rule }}{% endif %}{% endif %}
+    {% if plan.rule.make_primary %} &middot; {% trans "becomes primary" %}{% endif %}
+  </div>
+{% elif plan %}
+  <span class="text-danger">
+    {% if plan.problem_text %}{{ form.address }}: {{ plan.problem_text }}
+    {% elif plan.problem == 'no-prefix' %}{% trans "The VLAN has no active IPv4 prefix." %}
+    {% elif plan.interface_problem_text %}{{ plan.interface_name|default:'' }}{% if plan.interface_name %}: {% endif %}{{ plan.interface_problem_text }}
+    {% elif plan.problem == 'bad-template' %}{% trans "The rule's interface or DNS name template is no longer valid; edit the rule." %}
+    {% elif plan.problem == 'no-name' %}{% trans "No free interface name for the rule's template." %}
+    {% else %}{% trans "No free address." %}{% if not plan.rule.fill_gaps %} <span class="text-secondary small">{% trans "(gaps between used addresses are not filled)" %}</span>{% endif %}{% endif %}
+  </span>
+{% endif %}

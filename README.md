@@ -12,12 +12,19 @@ VLAN, creates the next free address on it and makes it the primary IP.
 Everything below works the same for devices and virtual machines; "device"
 stands for either.
 
-- **Shows the next IP.** A *Next IP* card on the device page shows the rule,
-  the VLAN, the address and the interface it goes on, while the device has
-  no primary IPv4.
-- **Adds it in one click.** *Add IP* creates the address on the right
-  interface and makes it the primary IP. The same button sits next to *Add
-  Components* while none of the device's interfaces has an IP address.
+- **Adds the IP from one popup.** *Add IP address* next to *Add Components*
+  shows, while the device has no primary IPv4, the rule, VLAN, address and
+  interface, and creates the address on that interface and makes it the
+  primary IP.
+- **New or existing interface.** Pills at the top of the popup choose: an
+  existing interface of the device, or a new one whose suggested name
+  (`Vlan{vid}`) you can edit.
+- **IP address while creating.** NetBox's own *Add device* and *Add virtual
+  machine* forms get an *IP Address* section. Pick the VLAN (empty: no
+  address); the new interface's name (`Vlan{vid}`) and the next free
+  address are filled in from it, and both can be edited. Or pick an interface the device type
+  creates, type the address, or pick an existing unused one. If the address
+  can't be added, the device is not created and the form says why.
 - **Uses or creates the interface.** A device with exactly one interface gets
   the address on it, unless that interface is in another VLAN or is a trunk.
   Otherwise a new interface is created from the rule's name template, with
@@ -31,18 +38,19 @@ stands for either.
 - **Picks the address the rule asks for.** From the IP ranges inside the
   VLAN's prefix, or from the prefix when it has no range. Upwards after the
   last used address by default; a rule can count downwards and fill gaps.
-- **Popup when no rule matches.** *Add IP…* lets you pick the location, VLAN
-  group and VLAN, each list narrowing the next, and shows the address and
-  interface before you confirm. *Other IP…* opens it also when a rule
-  matches.
+- **Not only VLANs.** The address can also come from one prefix of any VRF,
+  such as a link network with no VLAN.
+- **Works without a rule.** With no rule, the popup lets you pick the
+  location, VLAN group and VLAN, each list narrowing the next.
 - **Takes a typed address.** In the popup you can type an address instead.
   Typed alone, the VLAN follows from the prefix that holds it. It is refused
   when it is in use, outside the VLAN's prefixes, or the network, gateway or
-  broadcast address.
+  broadcast address. Addresses that exist in NetBox but are not in use are
+  offered next to the field; picking one assigns it.
 - **Says where an address came from.** The change log entries of the
   interface, the address and the device name the rule or popup choice.
-- **Free means not in NetBox.** An address is free when no IP address object
-  exists for it. Populated ranges (DHCP pools) are never used. IPv4 only.
+- **Free means not in NetBox.** The next free address is one with no IP
+  address object. An unused object can still be picked by hand. Populated ranges (DHCP pools) are never used. IPv4 only.
 
 ## Requirements
 
@@ -144,13 +152,17 @@ so no rule applies everywhere by accident. All fields are described in
    every range in the prefix.
 
 The network, gateway (the address after it) and broadcast address of a
-prefix are never handed out. /31 and /32 prefixes are used in full. The new
+prefix are never handed out. In a /30 (a link network) both hosts are used;
+/31 and /32 prefixes are used in full. The new
 address gets the prefix's mask and VRF.
 
 ## REST API
 
 `/api/plugins/nextip/rules/`: the IP rules (create, read, update, delete),
 like any NetBox object.
+
+`/api/plugins/nextip/unassigned-addresses/?vlan_id=<id>`: the IP addresses
+of a VLAN that exist but are not in use (read only).
 
 ## With netbox-change-approval
 
