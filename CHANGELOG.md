@@ -17,10 +17,11 @@ New:
   the rule's template (`Vlan{vid}` by default) and lets you edit it.
 - The popup's IP address field holds the next free address, marked
   *Suggested* and locked (as is a suggested interface name); the pencil
-  next to it opens it for another one, the lock puts the suggestion back. A list next to it offers the addresses that exist in the VLAN
-  but are not in use (active or reserved, on no interface, not a NAT outside
-  address). Add IP assigns that address instead of creating a new one, and
-  gives it the rule's status.
+  next to it opens it for another one, the lock puts the suggestion back.
+  A list next to it offers the addresses that exist in the VLAN but are not
+  in use (active or reserved, on no interface, not a NAT outside address).
+  Add IP assigns that address instead of creating a new one, and gives it
+  the rule's status.
 - The popup can take the address from a prefix instead of a VLAN (*Prefix /
   VRF*: VRF, then prefix), for link networks and VRF prefixes with no
   VLAN. The interface's VLAN is then left alone.
