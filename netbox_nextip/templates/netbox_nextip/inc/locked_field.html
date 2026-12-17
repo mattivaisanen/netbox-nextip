@@ -1,6 +1,8 @@
 {% load i18n %}
 {# A suggested text field, locked (greyed out, read-only) until its pencil is pressed, like #}
 {# netbox-naming-convention's Name field. The pencil is a checkbox (toggle), so the popup reloads with it. #}
+{# label: draw the field's label above it. #}
+{% if label %}{% include 'netbox_nextip/inc/popup_label.html' %}{% endif %}
 <div class="input-group">
   {{ field }}
   {% if suggested %}<span class="input-group-text"><span class="badge text-bg-success">{% trans "Suggested" %}</span></span>{% endif %}
@@ -13,4 +15,3 @@
     </label>
   {% endif %}
 </div>
-{% if field.name in form.missing_names %}<div class="invalid-feedback d-block">{% trans "Required" %}</div>{% endif %}

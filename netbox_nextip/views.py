@@ -119,7 +119,7 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
                 # the pencil opens it for another one.
                 suggested = plan.suggestion.address.split('/')[0]
                 form.data.update(ip_address=suggested, ip_suggested=suggested)
-        form.mark_missing()
+        form.mark_required()
         add_url, popup_url = urls_for(obj)
         return render(request, 'netbox_nextip/add_ip_popup.html', {
             'object': obj,

@@ -160,7 +160,7 @@ class AddIPForm(forms.Form):
     """
     NEW, EXISTING = 'new', 'existing'
     FROM_VLAN, FROM_PREFIX = 'vlan', 'prefix'
-    missing_names = ()  # set by mark_missing()
+    required_fields = ()  # set by mark_required()
 
     # In the order the popup shows them: each narrows down the ones below.
     role = forms.ModelChoiceField(queryset=DeviceRole.objects.none(), required=False, label=_('Role'))
@@ -455,7 +455,7 @@ class AddIPForm(forms.Form):
     def missing(self):
         """
         Names of the fields the popup still needs before Add IP can do
-        anything. The popup marks them as required (mark_missing()).
+        anything: required ones (required_names()) still empty.
         """
         names = [
             name for name in ('site', 'role')
@@ -473,20 +473,29 @@ class AddIPForm(forms.Form):
             names.append('interface_name')
         return names
 
-    def mark_missing(self):
-        """Mark the fields still needed the way NetBox marks a required field (red, "Required")."""
-        self.missing_names = self.missing()
-        for name in self.missing_names:
-            widget = self.fields[name].widget
-            widget.attrs['class'] = widget.attrs.get('class', '') + ' is-invalid'
+    def required_names(self):
+        """Names of the fields Add IP needs with the chosen pills."""
+        names = [name for name in ('site', 'role') if name in self.fields]
+        names.append('interface' if self.mode == self.EXISTING else 'interface_name')
+        names.append('prefix' if self.source == self.FROM_PREFIX else 'vlan')
+        return names
+
+    def mark_required(self):
+        """
+        Mark the fields Add IP needs the way NetBox does: an asterisk on the
+        label (the template checks required_fields) and the input's required
+        attribute, which keeps the Add IP button disabled while one is
+        empty. Empty fields show no error; that only comes from Add IP.
+        """
+        self.required_fields = self.required_names()
+        for name in self.required_fields:
+            self.fields[name].widget.attrs['required'] = True
 
     def clean(self):
         data = super().clean()
         if self.confirm:
-            needed = ['site', 'role', 'vlan' if self.source == self.FROM_VLAN else 'prefix']
-            needed.append('interface' if self.mode == self.EXISTING else 'interface_name')
-            for name in needed:
-                if name in self.fields and not data.get(name):
+            for name in self.required_names():
+                if not data.get(name):
                     self.add_error(name, _('Required.'))
         # Only the chosen pill's answer goes to Add IP.
         if self.mode == self.EXISTING:

@@ -104,8 +104,12 @@ object page). The popup's form has `hx-get` back to the same view on every
 - The preview is `plan_for(form.target, vlan)`: the object with the picked
   site, at its own location, as `assign()` will see it. It is the one line
   of `inc/plan_summary.html`; VLAN and prefix need `ipam.view_vlan` /
-  `ipam.view_prefix`. Fields are drawn by `inc/popup_field.html`; fields
-  still needed are marked required (`AddIPForm.mark_missing()`).
+  `ipam.view_prefix`. Fields are drawn by `inc/popup_field.html`. The
+  fields Add IP needs for the chosen pills (`AddIPForm.required_names()`)
+  get NetBox's required label (`col-form-label required`, the asterisk in
+  NetBox's `_forms.scss`) and the `required` attribute
+  (`AddIPForm.mark_required()`); an inline script keeps Add IP disabled
+  while one is empty. No error is shown before Add IP is pressed.
 - `hx-params` leaves the CSRF token out of the reload's query string.
 - A typed address (`ip_address`) with no VLAN picked runs
   `AddIPForm.vlan_from_address()`: the smallest active prefixes that hold it

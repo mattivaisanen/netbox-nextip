@@ -2,7 +2,7 @@
 {# Content of NetBox's htmx modal, in three steps: interface, where the address comes from, the address. #}
 {# Every change of a field loads it again with the new values (not the CSRF token: it would end up in the #}
 {# access log). Field markup is in inc/popup_field.html, the summary next to the button in inc/plan_summary.html. #}
-<form method="post" action="{{ add_url }}" hx-get="{{ popup_url }}" hx-trigger="change" hx-target="#htmx-modal-content"
+<form id="nextip-add-ip" method="post" action="{{ add_url }}" hx-get="{{ popup_url }}" hx-trigger="change" hx-target="#htmx-modal-content"
       hx-params="not csrfmiddlewaretoken,address">
   {% csrf_token %}
   {# Tells Add IP to use these answers, also when a rule matches. #}
@@ -45,9 +45,9 @@
       </div>
       <div class="row g-3">
         {% if form.mode.value == 'existing' %}
-          {% include 'netbox_nextip/inc/popup_field.html' with field=form.interface no_label=True %}
+          {% include 'netbox_nextip/inc/popup_field.html' with field=form.interface %}
         {% else %}
-          <div class="col-12">{% include 'netbox_nextip/inc/locked_field.html' with field=form.interface_name toggle=form.name_edit locked=form.name_locked show_toggle=form.name_lockable suggested=form.name_is_suggested %}</div>
+          <div class="col-12">{% include 'netbox_nextip/inc/locked_field.html' with field=form.interface_name toggle=form.name_edit locked=form.name_locked show_toggle=form.name_lockable suggested=form.name_is_suggested label=True %}</div>
         {% endif %}
       </div>
     </section>
@@ -90,8 +90,25 @@
   <div class="modal-footer flex-nowrap align-items-center">
     <div class="me-auto">{% include 'netbox_nextip/inc/plan_summary.html' %}</div>
     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{% trans "Cancel" %}</button>
-    <button type="submit" class="btn btn-primary text-nowrap"{% if not plan.address %} disabled{% endif %}>
+    {# Disabled while there is no address or a required field is empty; the script below follows typing. #}
+    <button type="submit" class="btn btn-primary text-nowrap"{% if plan.address %} data-nextip-ready{% endif %}
+            {% if not plan.address or waiting %} disabled{% endif %}>
       <i class="mdi mdi-plus-thick"></i> {% trans "Add IP" %}
     </button>
   </div>
 </form>
+<script>
+  (function () {
+    // Enable Add IP as soon as every required field has a value (runs again on every htmx redraw).
+    const form = document.getElementById('nextip-add-ip');
+    const button = form.querySelector('button[type="submit"]');
+    function update() {
+      const empty = Array.from(form.querySelectorAll('[required]')).some(function (field) {
+        return !field.value.trim();
+      });
+      button.disabled = !button.hasAttribute('data-nextip-ready') || empty;
+    }
+    form.addEventListener('input', update);
+    update();
+  })();
+</script>

@@ -1,6 +1,6 @@
 {% load i18n %}
 {# One-line summary of what Add IP will do (a plan.Plan), shown next to the button. While a field is #}
-{# still needed (outlined by forms.AddIPForm.mark_missing()), only the address so far, without a message. #}
+{# still empty (forms.AddIPForm.missing()), only the address so far, without a message. #}
 {% if object.primary_ip4 %}
   <span class="text-secondary">{% blocktrans with ip=object.primary_ip4 %}Nothing to add: the primary IPv4 is {{ ip }} already.{% endblocktrans %}</span>
 {% elif waiting %}

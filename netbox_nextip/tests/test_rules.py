@@ -114,7 +114,11 @@ class RuleTests(TestCase):
         self.assertContains(page, popup)
         self.assertContains(page, 'Add IP address')
         # Nothing is picked for the user without a rule; picking the VLAN shows what Add IP will do.
-        self.assertNotContains(self.client.get(popup), '10.1.10.6/24')
+        empty = self.client.get(popup)
+        self.assertNotContains(empty, '10.1.10.6/24')
+        # The empty VLAN is marked required (NetBox's asterisk), not shown as an error before Add IP.
+        self.assertContains(empty, 'col-form-label required')
+        self.assertNotContains(empty, 'is-invalid')
         self.assertContains(self.client.get(popup, {'vlan': self.vlan.pk}), '10.1.10.6/24')
         url = reverse('plugins:netbox_nextip:add_ip_device', args=[self.device.pk])
         self.client.post(url, {'vlan': self.vlan.pk})

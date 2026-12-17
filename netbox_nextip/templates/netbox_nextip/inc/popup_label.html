@@ -1,0 +1,3 @@
+{# A popup field's label; NetBox's asterisk only styles .col-form-label.required, py-0 keeps it compact. #}
+<label class="form-label mb-1{% if field.name in form.required_fields %} col-form-label required py-0{% endif %}"
+       for="{{ field.id_for_label }}">{{ field.label }}</label>

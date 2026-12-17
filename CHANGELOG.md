@@ -40,6 +40,9 @@ Changed:
 - The Add IP popup is laid out in three steps (interface, address source,
   address), with pills of equal width and a one-line summary next to the
   button instead of the preview table.
+- The popup marks the fields Add IP needs with NetBox's asterisk instead of
+  a red *Required* as soon as it opens. *Add IP* stays disabled until they
+  are filled in.
 - The *Next IP* card on device and VM pages is gone. *Add IP address* in
   the button bar now opens the popup, which shows what the rule would do,
   and shows while the device has no primary IPv4.
