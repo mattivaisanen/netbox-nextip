@@ -6,7 +6,8 @@ picked in the popup) and make it the primary IP.
 It plans again under NetBox's available-ips lock, so the address is free at
 that moment even if the page was open for a while. Everything is written
 like a user would (full_clean(), save(), change log) and checked against
-the user's object permissions; one failure rolls it all back.
+the user's object permissions before and after the write; one failure rolls
+it all back.
 
 With netbox-change-approval installed, the interface, the address and the
 primary IP change of one click are one approval request (approval_batch()).
@@ -15,10 +16,9 @@ from contextlib import nullcontext
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import router, transaction
+from django.db import connections, router, transaction
 from django.urls import reverse
 from django.utils.translation import gettext as _
-from django_pg_utils import advisory_lock
 
 from dcim.choices import InterfaceModeChoices
 from dcim.models import Interface
@@ -60,12 +60,13 @@ def assign(obj, user, choice=None):
     """
     choice = choice or {}
     using = router.db_for_write(IPAddress)
-    with approval_batch(), advisory_lock(ADVISORY_LOCK_KEYS['available-ips']), transaction.atomic(using=using):
+    with approval_batch(), transaction.atomic(using=using):
+        lock_available_ips(using)
         # Load the object again under the lock: a second click (or another
         # user) that waited for the lock must see the primary IP the first
         # one set, or it would add a second address.
         obj.refresh_from_db()
-        changed_obj = fill_in(obj, choice)
+        changed_obj = fill_in(obj, user, choice)
         plan = plan_for(
             obj, vlan=choice.get('vlan'), address=choice.get('ip_address') or None,
             interface=choice.get('interface'), interface_name=choice.get('interface_name') or None,
@@ -90,9 +91,12 @@ def assign(obj, user, choice=None):
             raise ValidationError(
                 _('Prefix {prefix} is not available to {object}.').format(prefix=prefix, object=obj),
             )
+        if plan.rule.make_primary and not changed_obj:
+            # fill_in() has checked it already when it changed the object.
+            require_change(user, obj)
         message = changelog_message(plan)
-        interface, action = prepare_interface(obj, plan, message)
-        ip, ip_action = prepare_address(obj, plan, interface, message)
+        interface, action = prepare_interface(obj, user, plan, message)
+        ip, ip_action = prepare_address(obj, user, plan, interface, message)
         if plan.rule.make_primary:
             # Reload first: creating the interface raised the object's interface counter in the
             # database, and saving the stale copy would write the old count back (and a change
@@ -107,6 +111,18 @@ def assign(obj, user, choice=None):
             ip.primary_held = not type(obj).objects.filter(pk=obj.pk, primary_ip4=ip).exists()
         check_permissions(user, obj, ip, ip_action, interface, action, changed_obj or plan.rule.make_primary)
     return ip
+
+
+def lock_available_ips(using):
+    """
+    Wait for NetBox's available-ips lock and hold it until the outermost
+    transaction ends. NetBox's own advisory_lock() lets go when its block
+    ends: in a create form that is before the commit, while nobody else can
+    see the new address yet. Both use the same key, so they wait for each
+    other.
+    """
+    with connections[using].cursor() as cursor:
+        cursor.execute('SELECT pg_advisory_xact_lock(%s)', [ADVISORY_LOCK_KEYS['available-ips']])
 
 
 def approval_batch():
@@ -127,7 +143,7 @@ def approval_batch():
     return batch_scope(uuid4())
 
 
-def fill_in(obj, choice):
+def fill_in(obj, user, choice):
     """Save the popup's site and role on obj when it has none. True when obj changed."""
     fields = {
         field: choice[field] for field in ('site', 'role')
@@ -135,6 +151,7 @@ def fill_in(obj, choice):
     }
     if not fields:
         return False
+    require_change(user, obj)
     obj.snapshot()
     for field, value in fields.items():
         setattr(obj, field, value)
@@ -154,7 +171,7 @@ def changelog_message(plan):
     return _('Next IP: VLAN {vlan} picked in Add IP (no rule)').format(vlan=rule.vlan)
 
 
-def prepare_interface(obj, plan, message):
+def prepare_interface(obj, user, plan, message):
     """
     (interface, action): the planned interface with the rule's VLAN as its
     untagged VLAN, and 'add' when it was created, 'change' when it was
@@ -175,6 +192,7 @@ def prepare_interface(obj, plan, message):
         return interface, None
     else:
         action = 'change'
+        require_change(user, interface)
         interface.snapshot()
     interface._changelog_message = message
     if rule.vlan_id:
@@ -185,7 +203,7 @@ def prepare_interface(obj, plan, message):
     return interface, action
 
 
-def prepare_address(obj, plan, interface, message):
+def prepare_address(obj, user, plan, interface, message):
     """
     (ip, action): the planned address on the interface. A new address
     object ('add'), or the unused one picked in the popup ('change'): that
@@ -203,6 +221,7 @@ def prepare_address(obj, plan, interface, message):
         )
     else:
         action = 'change'
+        require_change(user, ip)
         ip.snapshot()
         ip.dns_name = ip.dns_name or dns_name
     ip.status = rule.ip_status
@@ -211,6 +230,12 @@ def prepare_address(obj, plan, interface, message):
     ip.full_clean()
     ip.save()
     return ip, action
+
+
+def require_change(user, obj):
+    """Like NetBox's edit views: the user must be allowed to change obj as it is saved now, before the write."""
+    if not type(obj).objects.restrict(user, 'change').filter(pk=obj.pk).exists():
+        raise PermissionDenied
 
 
 def check_permissions(user, obj, ip, ip_action, interface, interface_action, changed_obj):
