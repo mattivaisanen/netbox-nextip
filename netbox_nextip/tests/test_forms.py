@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from core.models import ObjectType
 from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Region, Site
-from ipam.models import IPAddress, Prefix, VLAN
+from ipam.models import VLAN, IPAddress, Prefix
 from users.models import ObjectPermission
 from virtualization.models import Cluster, ClusterType, VirtualMachine
 

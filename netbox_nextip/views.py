@@ -15,7 +15,7 @@ from virtualization.models import VirtualMachine
 from . import filtersets, forms, tables
 from .allocation import unassigned_addresses
 from .assign import assign, permissions_for, urls_for
-from .models import IPRule, SCOPE_ERROR
+from .models import SCOPE_ERROR, IPRule
 from .plan import plan_for, view_flags
 
 # How many unused addresses the popup lists. Others can be typed.

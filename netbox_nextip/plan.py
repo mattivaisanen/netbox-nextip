@@ -19,10 +19,10 @@ from django.utils.translation import gettext_lazy as _
 
 from dcim.choices import InterfaceModeChoices
 from ipam.choices import PrefixStatusChoices
-from ipam.models import IPRange, Prefix, VLAN
+from ipam.models import VLAN, IPRange, Prefix
 
 from . import naming
-from .allocation import check_address, suggest, Suggestion, TYPED_PROBLEMS
+from .allocation import TYPED_PROBLEMS, Suggestion, check_address, suggest
 from .models import IPRule
 
 # Why the interface can't be used.

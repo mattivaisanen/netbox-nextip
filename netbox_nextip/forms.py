@@ -6,7 +6,7 @@ from django.utils.translation import gettext_lazy as _
 from dcim.choices import InterfaceTypeChoices
 from dcim.models import DeviceRole, DeviceType, Interface, Location, Region, Site, SiteGroup
 from ipam.choices import IPAddressRoleChoices, IPAddressStatusChoices
-from ipam.models import Prefix, VLAN, VLANGroup, VRF
+from ipam.models import VLAN, VRF, Prefix, VLANGroup
 from netbox.forms import NetBoxModelBulkEditForm, NetBoxModelFilterSetForm, NetBoxModelForm, NetBoxModelImportForm
 from utilities.forms import add_blank_choice
 from utilities.forms.fields import (
@@ -24,7 +24,7 @@ from virtualization.models import Cluster
 from . import naming
 from .allocation import containing_prefixes, parse_address
 from .choices import AddressOrderChoices, RuleObjectChoices
-from .models import available_vlans, IPRule
+from .models import IPRule, available_vlans
 from .plan import available_prefixes, is_device, placed, rule_for_vlan, usable_interface
 
 
