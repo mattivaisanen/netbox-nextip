@@ -73,7 +73,7 @@ class FormTests(TestCase):
         page = self.client.post(
             self.device_url, self.device_data(nextip_vlan=self.vlan.pk, nextip_ip_address='10.1.10.9'),
         )
-        self.assertContains(page, 'No IP address added')
+        self.assertContains(page, 'No IP address was added')
         self.assertFalse(Device.objects.exists())
 
     def test_section_follows_view_permissions(self):

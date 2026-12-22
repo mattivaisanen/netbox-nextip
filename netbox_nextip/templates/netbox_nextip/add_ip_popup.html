@@ -19,7 +19,7 @@
       <h5 class="modal-title">{% blocktrans with object=object %}Add IP to {{ object }}{% endblocktrans %}</h5>
       <div class="small text-secondary">
         {% if object.site %}{{ object.site }} &middot; {% endif %}
-        {% if rule %}{% blocktrans with rule=rule %}rule {{ rule }}{% endblocktrans %}{% else %}{% trans "no IP rule matches" %}{% endif %}
+        {% if rule %}{% blocktrans with rule=rule %}rule {{ rule }}{% endblocktrans %}{% else %}{% trans "no matching IP rule" %}{% endif %}
       </div>
     </div>
     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{% trans 'Close' %}"></button>
@@ -53,8 +53,8 @@
     </section>
 
     <section>
-      <h6 class="text-uppercase text-secondary small fw-semibold mb-2">2 &middot; {% trans "Address from" %}</h6>
-      <div class="btn-group w-100 mb-2" role="group" aria-label="{% trans 'Address from' %}">
+      <h6 class="text-uppercase text-secondary small fw-semibold mb-2">2 &middot; {% trans "Address source" %}</h6>
+      <div class="btn-group w-100 mb-2" role="group" aria-label="{% trans 'Address source' %}">
         {% for value, label in form.fields.source.choices %}
           <input type="radio" class="btn-check" name="source" id="nextip-source-{{ value }}" value="{{ value }}" autocomplete="off"
                  {% if form.source.value == value %}checked{% endif %}>
@@ -78,8 +78,8 @@
       <h6 class="text-uppercase text-secondary small fw-semibold mb-2">3 &middot; {% trans "IP address" %}</h6>
       {# Addresses that exist there but are not in use: picking one puts it in the field (forms.AddIPForm). #}
       {% if unassigned %}<div class="mb-2">
-        <select name="unused" class="form-select no-ts" aria-label="{% trans 'Unused addresses' %}">
-          <option value="">{% if more_unassigned %}{% blocktrans with counter=unassigned|length %}First {{ counter }} unused addresses (type any other below){% endblocktrans %}{% else %}{% blocktrans count counter=unassigned|length %}{{ counter }} unused address{% plural %}{{ counter }} unused addresses{% endblocktrans %}{% endif %}</option>
+        <select name="unused" class="form-select no-ts" aria-label="{% trans 'Available addresses' %}">
+          <option value="">{% if more_unassigned %}{% blocktrans with counter=unassigned|length %}First {{ counter }} available addresses (you can enter any other address below){% endblocktrans %}{% else %}{% blocktrans count counter=unassigned|length %}{{ counter }} available address{% plural %}{{ counter }} available addresses{% endblocktrans %}{% endif %}</option>
           {% for ip in unassigned %}<option value="{{ ip.address.ip }}">{{ ip.address.ip }} &middot; {{ ip.get_status_display }}{% if ip.dns_name %}, {{ ip.dns_name }}{% endif %}</option>{% endfor %}
         </select>
       </div>{% endif %}

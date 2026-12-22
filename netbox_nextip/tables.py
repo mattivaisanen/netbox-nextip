@@ -23,8 +23,8 @@ class IPRuleTable(NetBoxTable):
     class Meta(NetBoxTable.Meta):
         model = IPRule
         empty_text = _(
-            'No IP rules found. '
-            'An IP rule gives new devices and virtual machines the next free address of a VLAN.'
+            'No IP rules found. An IP rule gives new devices and virtual machines the next available address '
+            'of a VLAN.'
         )
         fields = (
             'pk', 'id', 'priority', 'name', 'enabled', 'object_type', 'device_types', 'clusters', 'roles', 'region',

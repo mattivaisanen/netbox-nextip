@@ -47,7 +47,7 @@ from a VLAN group that has a scope, or (VM rules) clusters.
 | Region | Devices at a site in this region or a region below it. |
 | Site group | Devices at a site in this group or a group below it. |
 | Site | Devices at this site. |
-| Location | Devices in this location or one below it. Device rules only. With a site, it must be a location of that site. |
+| Location | Devices in this location and its child locations. Device rules only. With a site, it must be a location of that site. |
 
 A VM's site is its own site field.
 
@@ -98,9 +98,9 @@ The address comes from the active IPv4 prefixes assigned to the rule's VLAN:
 
 | Field | Meaning |
 | --- | --- |
-| Order | *Upwards, after the last used address* (default) or *Downwards, before the first used address*. |
-| Fill gaps | Also use free addresses between used ones. Then upwards takes the lowest free address and downwards the highest. |
-| Skip first / Skip last | More addresses at the start and end of a prefix that are never handed out. Not used for IP ranges. |
+| Order | *Ascending, after the last used address* (default) or *Descending, before the first used address*. |
+| Reuse free addresses | Also use available addresses between used addresses. Then upwards takes the lowest free address and downwards the highest. |
+| Skip at start / Skip at end | More addresses at the start and end of a prefix that are never handed out. Not used for IP ranges. |
 
 The network address, the gateway (the address after it) and the broadcast
 address of a prefix are never handed out, whatever the rule says. A /30 is
@@ -114,7 +114,7 @@ hosts can be used. /31 and /32 prefixes are used in full.
 | IP status | Status of the new address. Default *Active*. |
 | IP role | Role of the new address. Default none. |
 | DNS name | Template. Fields: `{device}`, `{interface}`, `{vid}`, `{vlan}`, `{site}` (slug). Each part is made a DNS label (`Gi1/0/1` becomes `gi1-0-1`); a device named as an FQDN keeps its dots; empty labels are dropped. Text between the fields: letters, digits, `.`, `-` and `_`. Empty: no DNS name. |
-| Make primary | The new address becomes the device's or VM's primary IPv4. Default on. |
+| Set as primary | The new address becomes the device's or VM's primary IPv4. Default on. |
 
 The address gets the VRF of its prefix and the tenant of its range (or
 prefix).
@@ -123,8 +123,7 @@ prefix).
 
 *Add IP Address* sits next to *Add Components* on a device or VM page while
 the device has no primary IPv4, for users who may add IP addresses and
-interfaces and change the device. It opens the Add IP popup. With *Make
-primary* off, the button stays and offers the next address after each click.
+interfaces and change the device. It opens the Add IP popup. With *Set as primary* off, the button stays and offers the next address after each click.
 
 ## The Add IP popup
 
@@ -146,7 +145,7 @@ where.
 The pill starts at *Existing* when the device has exactly one such
 interface, otherwise at *New*.
 
-**2 · Address from**, two pills:
+**2 · Address source**, two pills:
 
 - **VLAN** (the default): the lists below.
 - **Prefix / VRF**: pick the **VRF** (empty is Global) and then the

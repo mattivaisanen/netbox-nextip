@@ -53,17 +53,19 @@ class AddIPView(ConditionalLoginRequiredMixin, View):
         if ip is None:
             # A site or role from the popup may have been rolled back.
             clear_events.send(sender=self)
-            messages.warning(request, _('Nothing was added: it already has a primary IPv4, or no address is free.'))
+            messages.warning(request, _('No address was added. The object already has a primary IPv4 '
+                                        'address, or no address is available.'))
             return redirect(obj.get_absolute_url())
         text = _('Added {address} to {object} on {interface}.').format(
             address=ip.address, object=obj, interface=ip.assigned_object,
         )
         shown = request.POST.get('address')
         if shown and shown != str(ip.address):
-            text += ' ' + _('{shown} was taken in the meantime.').format(shown=shown)
+            text += ' ' + _('Another user took {shown}.').format(shown=shown)
         if getattr(ip, 'primary_held', False):
             text += ' ' + _(
-                'Making it the primary IP is waiting for approval; until then, Add IP adds another address.'
+                'The change to the primary IP is waiting for approval. Until it is approved, Add IP adds '
+                'another address.'
             )
             messages.warning(request, text)
         else:
@@ -77,9 +79,9 @@ def failure_reason(error):
         return '; '.join(error.messages)
     if isinstance(error, IntegrityError):
         # Such as an address with the same VRF made at the same moment outside NetBox's lock (a plain API call).
-        return _('the address was taken in the meantime, try again')
+        return _('another user took this address, try again')
     if isinstance(error, ObjectDoesNotExist):
-        return _('the object was deleted in the meantime')
+        return _('the object was deleted')
     return _('permission denied')
 
 

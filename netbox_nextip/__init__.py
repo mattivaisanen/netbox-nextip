@@ -13,7 +13,10 @@ from netbox.plugins import PluginConfig
 class NextIPConfig(PluginConfig):
     name = 'netbox_nextip'
     verbose_name = 'Next IP'
-    description = 'Add the next free IP address to a device or VM in one click, following admin rules.'
+    description = (
+        'Add the next available IP address to a device or virtual machine with one click, based on rules set '
+        'by administrators.'
+    )
     version = '0.4.0'
     author = 'Matti'
     base_url = 'nextip'

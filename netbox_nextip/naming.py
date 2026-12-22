@@ -71,7 +71,7 @@ def check_dns_name(template):
     except ValueError:
         text = ''  # _check() reports the bad template
     if not re.fullmatch(r'[A-Za-z0-9._-]*', text):
-        return _('Only letters, digits, dots, hyphens and underscores may stand between the fields.')
+        return _('Between the fields, use only letters, digits, periods, hyphens and underscores.')
     return _check(template, device='', interface='', vid=0, vlan='', site='')
 
 
@@ -88,16 +88,16 @@ def _check(template, **fields):
         for _text, name, spec, conversion in string.Formatter().parse(template):
             if name is not None and not name.isidentifier():
                 # No positional fields, attributes or indexes: {0}, {vlan.upper}, {vlan[0]}.
-                return _('Use only the named fields, such as {{vid}}: {name!r} is not one.').format(name=name)
+                return _('Use only named fields, such as {{vid}}. {name!r} is not a named field.').format(name=name)
             if conversion:
                 return _('Field {name}: conversions such as !r are not allowed.').format(name=name)
             if spec and '{' in spec:
-                return _('Field {name}: fields inside a format spec are not allowed.').format(name=name)
+                return _('Field {name}: a format cannot contain other fields.').format(name=name)
             if spec and any(int(width) > MAX_WIDTH for width in re.findall(r'\d+', spec)):
-                return _('Field {name} is padded wider than {max} characters.').format(name=name, max=MAX_WIDTH)
+                return _('Field {name} is wider than {max} characters.').format(name=name, max=MAX_WIDTH)
         template.format(**fields)
     except (KeyError, IndexError, ValueError, TypeError) as error:
-        return _('Unknown field or bad template: {error}').format(error=error)
+        return _('The template is not valid or has an unknown field: {error}').format(error=error)
     return None
 
 

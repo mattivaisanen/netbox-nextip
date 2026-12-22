@@ -243,16 +243,17 @@ class IPSectionMixin(forms.Form):
             if made_by(self.nextip_name_template, data['nextip_interface_name']):
                 data['nextip_interface_name'] = ''
             else:
-                self.add_error('nextip_interface_template', _('Choose a new or an existing interface, not both.'))
+                self.add_error('nextip_interface_template', _('Select either a new or an existing interface, '
+                                                              'not both.'))
         if data.get('nextip_ip_address') and data.get('nextip_existing_ip'):
             # The filled-in suggestion gives way to an existing address picked; a typed one doesn't.
             if same_address(data['nextip_ip_address'], self.nextip_suggested):
                 data['nextip_ip_address'] = ''
             else:
-                self.add_error('nextip_existing_ip', _('Type an address or pick an existing one, not both.'))
+                self.add_error('nextip_existing_ip', _('Enter a new address or select an existing one, not both.'))
         template = data.get('nextip_interface_template')
         if template and template.device_type_id != getattr(data.get('device_type'), 'pk', None):
-            self.add_error('nextip_interface_template', _('Not an interface of the chosen device type.'))
+            self.add_error('nextip_interface_template', _('This is not an interface of the selected device type.'))
         return data
 
     def save(self, *args, **kwargs):
@@ -303,13 +304,14 @@ def add_ip(obj, data):
         # The interface the device type's template just created on the device.
         choice['interface'] = obj.interfaces.filter(name=template.name).first()
         if choice['interface'] is None:
-            raise AbortRequest(_('No IP address added: interface {name} was not created.').format(name=template.name))
+            raise AbortRequest(_('No IP address was added because interface {name} was not '
+                                 'created.').format(name=template.name))
     elif not choice['interface_name']:
         # A new interface named by the rule, even when the device type made exactly one interface
         # (Add IP's own default would put the address there).
         rule = rule_for_vlan(obj, vlan) if vlan else IPRule.for_object(obj)
         if rule is None:
-            raise AbortRequest(_('No IP address added: no IP rule matches, so pick the VLAN.'))
+            raise AbortRequest(_('No IP address was added because no IP rule matches. Select the VLAN.'))
         if not naming.check_interface_name(rule.interface_name):
             existing = set(obj.interfaces.values_list('name', flat=True))
             choice['interface_name'] = naming.interface_name(rule, existing) or ''
@@ -317,17 +319,17 @@ def add_ip(obj, data):
     try:
         ip = assign(obj, request.user, choice)
     except (ValidationError, PermissionDenied, IntegrityError, ObjectDoesNotExist) as error:
-        raise AbortRequest(_('No IP address added: {reason}').format(reason=reason(error)))
+        raise AbortRequest(_('No IP address was added: {reason}').format(reason=reason(error)))
     if ip is None:
         if vlan is None and IPRule.for_object(obj) is None:
-            raise AbortRequest(_('No IP address added: no IP rule matches, so pick the VLAN.'))
-        raise AbortRequest(_('No IP address added: no address is free in the VLAN.'))
+            raise AbortRequest(_('No IP address was added because no IP rule matches. Select the VLAN.'))
+        raise AbortRequest(_('No IP address was added because the VLAN has no available address.'))
 
-    text = _('Added {address} on {interface}.').format(address=ip.address, interface=ip.assigned_object)
+    text = _('Added {address} to {interface}.').format(address=ip.address, interface=ip.assigned_object)
     level = messages.SUCCESS
     if getattr(ip, 'primary_held', False):
         level = messages.WARNING
-        text += ' ' + _('Making it the primary IP is waiting for approval.')
+        text += ' ' + _('The change to the primary IP is waiting for approval.')
     # NetBox may still roll the create back (its own permission check comes after this).
     transaction.on_commit(lambda: messages.add_message(request, level, text))
 
@@ -362,9 +364,9 @@ def reason(error):
     if isinstance(error, ValidationError):
         return '; '.join(error.messages)
     if isinstance(error, IntegrityError):
-        return _('the address was taken in the meantime, try again')
+        return _('another user took this address, try again')
     if isinstance(error, ObjectDoesNotExist):
-        return _('an object it needs was deleted in the meantime')
+        return _('a required object was deleted')
     return _('permission denied')
 
 
@@ -411,7 +413,7 @@ def install():
     found = (DeviceEditView.template_name, DeviceEditView.htmx_template_name)
     if found != (DEVICE_TEMPLATE, HTMX_TEMPLATE):
         logger.warning(
-            'The device form has no IP Address section: its templates are %s, not the expected ones. '
+            'The device form has no IP Address section because its templates are %s, not the expected ones. '
             'Add IP on the device page still works.', ', '.join(map(str, found)),
         )
         return

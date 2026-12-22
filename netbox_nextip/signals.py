@@ -92,7 +92,7 @@ def disable(rule, field, deleted):
         # NetBox's delete handler took one before removing the entry; keep it so the "before" lists it.
         rule.snapshot()
     rule.enabled = False
-    rule._changelog_message = _('Next IP: disabled, its only {kind} {name} was deleted').format(
+    rule._changelog_message = _('Next IP: the rule was disabled because its only {kind} {name} was deleted').format(
         kind=LIST_FIELDS[field][1], name=deleted,
     )
     rule.save()
