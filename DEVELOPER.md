@@ -15,7 +15,7 @@ How the plugin works and why, for anyone changing it.
 | `assign.py` | `assign()`: what Add IP does. Plans again under the available-ips lock, creates or updates the interface, creates the address and sets the primary IP. Checks object permissions before and after each change. |
 | `integrations.py` | Optional plugins. `has_change_approval()` checks `apps.is_installed()`; netbox-change-approval's `batch_scope` is imported only when it is enabled. |
 | `management/commands/prepare_nextip_uninstall.py` | Before removing the plugin: deletes NetBox's rows about IP rules and takes the IP rule object type off tags, custom fields, permissions and the like. |
-| `template_content.py`, `templates/.../inc/add_ip_button.html` | *Add IP address* in the button bar (`buttons()`) while there is no primary IPv4; opens the popup. |
+| `template_content.py`, `templates/.../inc/add_ip_button.html` | *Add IP Address* in the button bar (`buttons()`) while there is no primary IPv4; opens the popup. |
 | `create_form.py`, `templates/.../device_edit.html`, `device_edit_htmx.html` | The *IP Address* section of NetBox's device and VM create forms. `install()` (from `NextIPConfig.ready()`) swaps `DeviceEditView.form` / `VirtualMachineEditView.form` for subclasses with `IPSectionMixin`, because NetBox has no hook for fields in core forms. Picking the VLAN redraws only the section (htmx partial swap; the device view gets its own partial template). After the form saves the object, `add_ip()` calls `assign()`; any failure raises `AbortRequest`, so NetBox rolls back the create. |
 | `views.py`, `urls.py`, `templates/.../add_ip_popup.html` | `AddIPView` (the button's POST), `AddIPPopupView` (the popup) and the rule views. |
 | `forms.py`, `filtersets.py`, `tables.py`, `navigation.py`, `api/` | The rule UI and REST API, in the usual NetBox shape. `api/` also has `UnassignedAddressViewSet`, the create form's list of unused addresses. |
@@ -95,7 +95,7 @@ optional import; nothing else of that plugin is used.
 
 ## The popup
 
-*Add IP address* in the button bar loads
+*Add IP Address* in the button bar loads
 `AddIPPopupView` into NetBox's own htmx modal (`#htmx-modal`, part of every
 object page). The popup's form has `hx-get` back to the same view on every
 `change`, so each reload rebuilds `forms.AddIPForm` from the values so far:

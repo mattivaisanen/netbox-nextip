@@ -5,7 +5,7 @@ from .assign import permissions_for, urls_for
 
 class DeviceNextIP(PluginTemplateExtension):
     """
-    "Add IP address" in the button bar of a device or VM without a primary
+    "Add IP Address" in the button bar of a device or VM without a primary
     IPv4, for users who may add addresses. It opens the Add IP popup
     (views.AddIPPopupView), which shows what the matching rule would do and
     lets the user choose the interface, VLAN and address.

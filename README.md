@@ -3,7 +3,7 @@
 A NetBox plugin that gives a device or virtual machine its management IP
 address in one step. Without it, you look up the right VLAN, find a free
 address, create an interface, create the address and set it as the primary
-IP by hand. With it, you press *Add IP address* and confirm. It is for teams
+IP by hand. With it, you press *Add IP Address* and confirm. It is for teams
 that add many similar devices and want every one of them numbered by the same
 rules.
 

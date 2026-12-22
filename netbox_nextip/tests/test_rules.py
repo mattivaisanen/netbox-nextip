@@ -86,7 +86,7 @@ class RuleTests(TestCase):
         self.assertEqual((ip.assigned_object.name, ip.assigned_object.untagged_vlan), ('Vlan110', self.vlan))
         self.assertEqual(ip.dns_name, 'ap1.example.net')
         self.assertIsNone(plan_for(self.device))
-        self.assertNotContains(self.client.get(self.device.get_absolute_url()), 'Add IP address')
+        self.assertNotContains(self.client.get(self.device.get_absolute_url()), 'Add IP Address')
 
     def test_second_click_adds_nothing(self):
         """A click with a stale page (the primary IP was set after it loaded) adds nothing."""
@@ -172,7 +172,7 @@ class RuleTests(TestCase):
         popup = reverse('plugins:netbox_nextip:add_ip_popup_device', args=[self.device.pk])
         page = self.client.get(self.device.get_absolute_url())
         self.assertContains(page, popup)
-        self.assertContains(page, 'Add IP address')
+        self.assertContains(page, 'Add IP Address')
         # Nothing is picked for the user without a rule; picking the VLAN shows what Add IP will do.
         empty = self.client.get(popup)
         self.assertNotContains(empty, '10.1.10.6/24')
