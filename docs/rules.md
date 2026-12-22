@@ -121,7 +121,7 @@ prefix).
 
 ## When the button shows
 
-*Add IP address* sits next to *Add Components* on a device or VM page while
+*Add IP Address* sits next to *Add Components* on a device or VM page while
 the device has no primary IPv4, for users who may add IP addresses and
 interfaces and change the device. It opens the Add IP popup. With *Make
 primary* off, the button stays and offers the next address after each click.

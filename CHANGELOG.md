@@ -42,6 +42,9 @@ New:
 
 Changed:
 
+- The *Add IP Address* button is outlined gray, like the buttons other plugins
+  add to NetBox's pages, and button texts and headings use NetBox's
+  capitalization.
 - Python 3.12 or later is required, as in NetBox 4.7.
 - Filtering rules by region, site group or location also finds rules for
   the ones below it, as in NetBox's own lists.
@@ -56,7 +59,7 @@ Changed:
 - The popup marks the fields Add IP needs with NetBox's asterisk instead of
   a red *Required* as soon as it opens. *Add IP* stays disabled until they
   are filled in.
-- The *Next IP* card on device and VM pages is gone. *Add IP address* in
+- The *Next IP* card on device and VM pages is gone. *Add IP Address* in
   the button bar now opens the popup, which shows what the rule would do,
   and shows while the device has no primary IPv4.
 - In a /30 both hosts can be handed out; only network and broadcast are
