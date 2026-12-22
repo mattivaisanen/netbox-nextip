@@ -25,6 +25,6 @@ class AddressOrderChoices(ChoiceSet):
     BEFORE_FIRST = 'before-first'
 
     CHOICES = (
-        (AFTER_LAST, _('Upwards, after the last used address')),
-        (BEFORE_FIRST, _('Downwards, before the first used address')),
+        (AFTER_LAST, _('Ascending, after the last used address')),
+        (BEFORE_FIRST, _('Descending, before the first used address')),
     )

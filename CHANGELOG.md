@@ -68,6 +68,11 @@ Changed:
   are behind headings that open on click; a heading opens by itself when
   something in it is set. Tags can now be set on the form.
 - An empty list of IP rules says what a rule is for.
+- All texts are reviewed and use clear, standard English. *Fill gaps* is now
+  *Reuse free addresses*, *Skip first* and *Skip last* are *Skip at start* and
+  *Skip at end*, and *Address from* is *Address source*. Stored values,
+  settings and API fields keep their names; column headings in exports and
+  label texts in the API follow the new texts.
 
 Fixed:
 

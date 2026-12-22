@@ -6,7 +6,7 @@
 {% block content %}
 {% if object.scope_lost %}
 <div class="alert alert-warning" role="alert">
-  {% trans "This rule has no scope any more (its VLAN's group lost its scope, or the VLAN left the group), so it matches nothing. Give it a region, or a VLAN from a scoped VLAN group." %}
+  {% trans "This rule matches nothing because it no longer has a scope. The VLAN left its group, or the group lost its scope. Select a region, or a VLAN from a VLAN group that has a scope." %}
 </div>
 {% endif %}
 <div class="row mb-3">
@@ -59,12 +59,12 @@
         <tr><th scope="row">{% trans "Management only" %}</th><td>{% checkmark object.mgmt_only %}</td></tr>
         {% endif %}
         <tr><th scope="row">{% trans "Order" %}</th><td>{{ object.get_order_display }}</td></tr>
-        <tr><th scope="row">{% trans "Fill gaps" %}</th><td>{% checkmark object.fill_gaps %}</td></tr>
-        <tr><th scope="row">{% trans "Skip in prefix" %}</th><td>{% blocktrans with first=object.skip_first last=object.skip_last %}first {{ first }}, last {{ last }}{% endblocktrans %}</td></tr>
+        <tr><th scope="row">{% trans "Reuse free addresses" %}</th><td>{% checkmark object.fill_gaps %}</td></tr>
+        <tr><th scope="row">{% trans "Skipped addresses" %}</th><td>{% blocktrans with first=object.skip_first last=object.skip_last %}first {{ first }}, last {{ last }}{% endblocktrans %}</td></tr>
         <tr><th scope="row">{% trans "IP status" %}</th><td>{{ object.get_ip_status_display }}</td></tr>
         <tr><th scope="row">{% trans "IP role" %}</th><td>{{ object.get_ip_role_display|placeholder }}</td></tr>
         <tr><th scope="row">{% trans "DNS name" %}</th><td class="font-monospace">{{ object.dns_name|placeholder }}</td></tr>
-        <tr><th scope="row">{% trans "Make primary" %}</th><td>{% checkmark object.make_primary %}</td></tr>
+        <tr><th scope="row">{% trans "Set as primary" %}</th><td>{% checkmark object.make_primary %}</td></tr>
       </table>
     </div>
     {% include 'inc/panels/custom_fields.html' %}

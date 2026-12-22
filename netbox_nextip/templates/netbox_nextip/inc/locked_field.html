@@ -9,9 +9,9 @@
   {% if show_toggle %}
     <input type="checkbox" class="btn-check" name="{{ toggle.html_name }}" id="{{ toggle.auto_id }}" value="1" autocomplete="off"{% if not locked %} checked{% endif %}>
     <label class="btn btn-outline-secondary" for="{{ toggle.auto_id }}"
-           title="{% if locked %}{% trans 'Edit' %}{% else %}{% trans 'Use the Suggestion' %}{% endif %}">
+           title="{% if locked %}{% trans 'Edit' %}{% else %}{% trans 'Use Suggestion' %}{% endif %}">
       <i class="mdi {% if locked %}mdi-pencil{% else %}mdi-lock-outline{% endif %}" aria-hidden="true"></i>
-      <span class="visually-hidden">{% if locked %}{% trans 'Edit' %}{% else %}{% trans 'Use the Suggestion' %}{% endif %}</span>
+      <span class="visually-hidden">{% if locked %}{% trans 'Edit' %}{% else %}{% trans 'Use Suggestion' %}{% endif %}</span>
     </label>
   {% endif %}
 </div>

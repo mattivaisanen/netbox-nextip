@@ -65,12 +65,12 @@ class IPRuleForm(FoldedFormMixin, NetBoxModelForm):
         FieldSet('name', name=_('Rule')),
         FieldSet('object_type', 'device_types', 'clusters', 'roles', 'site', name=_('Applies To')),
         FieldSet('vlan', 'interface_name', name=_('Address')),
-        FoldedFieldSet('region', 'site_group', 'location', name=_('More Conditions')),
+        FoldedFieldSet('region', 'site_group', 'location', name=_('Additional Conditions')),
         FoldedFieldSet(
             'order', 'fill_gaps', 'skip_first', 'skip_last', 'ip_status', 'ip_role', 'dns_name', 'make_primary',
             'interface_type', 'mgmt_only', name=_('Address and Interface Options'),
         ),
-        FoldedFieldSet('description', 'enabled', 'priority', 'tags', name=_('More About the Rule')),
+        FoldedFieldSet('description', 'enabled', 'priority', 'tags', name=_('Additional Information')),
     )
 
     # Fields only one kind of rule uses; the form leaves out the other kind's (see __init__).
@@ -167,15 +167,17 @@ class IPRuleBulkEditForm(NetBoxModelBulkEditForm):
     )
     mgmt_only = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Management only'))
     order = forms.ChoiceField(choices=add_blank_choice(AddressOrderChoices), required=False, label=_('Order'))
-    fill_gaps = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Fill gaps'))
-    skip_first = forms.IntegerField(min_value=0, required=False, label=_('Skip first'))
-    skip_last = forms.IntegerField(min_value=0, required=False, label=_('Skip last'))
+    fill_gaps = forms.NullBooleanField(
+        required=False, widget=BulkEditNullBooleanSelect(), label=_('Reuse free addresses'),
+    )
+    skip_first = forms.IntegerField(min_value=0, required=False, label=_('Skip at start'))
+    skip_last = forms.IntegerField(min_value=0, required=False, label=_('Skip at end'))
     ip_status = forms.ChoiceField(
         choices=add_blank_choice(IPAddressStatusChoices), required=False, label=_('IP status'),
     )
     ip_role = forms.ChoiceField(choices=add_blank_choice(IPAddressRoleChoices), required=False, label=_('IP role'))
     dns_name = forms.CharField(max_length=255, required=False, label=_('DNS name'))
-    make_primary = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Make primary'))
+    make_primary = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Set as primary'))
 
     fieldsets = (
         FieldSet('priority', 'enabled', 'description', 'roles', name=_('Rule')),
@@ -196,15 +198,15 @@ class IPRuleImportForm(NetBoxModelImportForm):
     priority = forms.IntegerField(min_value=0, required=False, label=_('Priority'))
     device_types = CSVModelMultipleChoiceField(
         queryset=DeviceType.objects.all(), to_field_name='slug', required=False, label=_('Device types'),
-        help_text=_('Device type slugs separated by commas, encased with double quotes'),
+        help_text=_('Device type slugs separated by commas, in double quotes'),
     )
     clusters = CSVModelMultipleChoiceField(
         queryset=Cluster.objects.all(), to_field_name='name', required=False, label=_('Clusters'),
-        help_text=_('Cluster names separated by commas, encased with double quotes'),
+        help_text=_('Cluster names separated by commas, in double quotes'),
     )
     roles = CSVModelMultipleChoiceField(
         queryset=DeviceRole.objects.all(), to_field_name='slug', required=False, label=_('Roles'),
-        help_text=_('Role slugs separated by commas, encased with double quotes'),
+        help_text=_('Role slugs separated by commas, in double quotes'),
     )
     region = CSVModelChoiceField(
         queryset=Region.objects.all(), to_field_name='slug', required=False, label=_('Region'),
@@ -219,11 +221,11 @@ class IPRuleImportForm(NetBoxModelImportForm):
     )
     location = CSVModelChoiceField(
         queryset=Location.objects.all(), to_field_name='name', required=False, label=_('Location'),
-        help_text=_('Location name (in the rule\'s site, when it has one)'),
+        help_text=_('Location name. If the rule has a site, the location must be in that site.'),
     )
     vlan_group = CSVModelChoiceField(
         queryset=VLANGroup.objects.all(), to_field_name='name', required=False, label=_('VLAN group'),
-        help_text=_('The VLAN\'s group, to tell apart VLANs with the same ID'),
+        help_text=_('The group of the VLAN. Required when several VLANs have the same ID.'),
     )
     vlan = CSVModelChoiceField(
         queryset=VLAN.objects.all(), to_field_name='vid', label=_('VLAN'), help_text=_('VLAN ID (1 to 4094)'),
@@ -231,8 +233,8 @@ class IPRuleImportForm(NetBoxModelImportForm):
     interface_name = forms.CharField(max_length=64, required=False, label=_('Interface name'))
     interface_type = CSVChoiceField(choices=InterfaceTypeChoices, required=False, label=_('Interface type'))
     order = CSVChoiceField(choices=AddressOrderChoices, required=False, label=_('Order'))
-    skip_first = forms.IntegerField(min_value=0, required=False, label=_('Skip first'))
-    skip_last = forms.IntegerField(min_value=0, required=False, label=_('Skip last'))
+    skip_first = forms.IntegerField(min_value=0, required=False, label=_('Skip at start'))
+    skip_last = forms.IntegerField(min_value=0, required=False, label=_('Skip at end'))
     ip_status = CSVChoiceField(choices=IPAddressStatusChoices, required=False, label=_('IP status'))
     ip_role = CSVChoiceField(choices=IPAddressRoleChoices, required=False, label=_('IP role'))
 
@@ -355,7 +357,7 @@ class AddIPForm(forms.Form):
         self.obj, self.user, self.confirm = obj, user, confirm
         for field in self.fields.values():
             field.widget.attrs['class'] = 'form-select no-ts'
-        self.fields['ip_address'].widget.attrs.update({'class': 'form-control', 'placeholder': _('next free')})
+        self.fields['ip_address'].widget.attrs.update({'class': 'form-control', 'placeholder': _('next available')})
         self.fields['interface_name'].widget.attrs.update({'class': 'form-control', 'placeholder': _('Interface name')})
         for name in ('mode', 'source'):
             self.fields[name].widget.attrs['class'] = 'btn-check'  # rendered as pills by the template
@@ -443,7 +445,8 @@ class AddIPForm(forms.Form):
         if interface_vlan is not None:
             rule_vlan = vlans.first()  # the interface's own VLAN, if the object may use it
             if rule_vlan is None:
-                self.address_note = _('Interface {interface} is in VLAN {vlan}, which is not available here.').format(
+                self.address_note = _('Interface {interface} is in VLAN {vlan}, which is not available for '
+                                      'this object.').format(
                     interface=self.interface, vlan=interface_vlan,
                 )
         default_group = rule_vlan.group if rule_vlan else narrowest_group(groups, self.probe)
@@ -476,7 +479,7 @@ class AddIPForm(forms.Form):
                 smallest = max(holding, key=lambda prefix: prefix.prefix.prefixlen)
                 self.data.update(prefix=str(smallest.pk), ip_from=self.address)
             else:
-                self.address_note = _('No prefix offered here holds {address}; pick the prefix.').format(
+                self.address_note = _('None of the available prefixes contains {address}. Select the prefix.').format(
                     address=self.address,
                 )
         return self.pick('prefix', prefixes)
@@ -567,11 +570,11 @@ class AddIPForm(forms.Form):
         """
         address = parse_address(self.address)
         if address is None:
-            self.address_note = _('Not an IPv4 address.')
+            self.address_note = _('This is not an IPv4 address.')
             return
         prefixes = containing_prefixes(address, self.user)
         if not prefixes:
-            self.address_note = _('No active prefix holds {address}; pick the VLAN.').format(address=address)
+            self.address_note = _('No active prefix contains {address}. Select the VLAN.').format(address=address)
             return
         # The smallest prefixes that hold it (more than one with VRFs).
         smallest = [prefix for prefix in prefixes if prefix.prefix.prefixlen == prefixes[0].prefix.prefixlen]
@@ -580,11 +583,12 @@ class AddIPForm(forms.Form):
             vlan = offered[0].vlan
             self.data.update(vlan=str(vlan.pk), vlan_group=str(vlan.group_id or ''), ip_from=self.address)
         elif offered:
-            self.address_note = _('Several prefixes hold {address}; pick the VLAN.').format(address=address)
+            self.address_note = _('Several prefixes contain {address}. Select the VLAN.').format(address=address)
         elif any(prefix.vlan_id for prefix in smallest):
-            self.address_note = _('The VLAN of prefix {prefix} is not available here.').format(prefix=smallest[0])
+            self.address_note = _('The VLAN of prefix {prefix} is not available for this '
+                                  'object.').format(prefix=smallest[0])
         else:
-            self.address_note = _('Prefix {prefix} has no VLAN; pick the VLAN.').format(prefix=smallest[0])
+            self.address_note = _('Prefix {prefix} has no VLAN. Select the VLAN.').format(prefix=smallest[0])
 
     def choose(self, name, queryset, default):
         """
@@ -654,7 +658,7 @@ class AddIPForm(forms.Form):
         if self.confirm:
             for name in self.required_names():
                 if not data.get(name):
-                    self.add_error(name, _('Required.'))
+                    self.add_error(name, _('This field is required.'))
         # Only the chosen pill's answer goes to Add IP.
         if self.mode == self.EXISTING:
             data['interface_name'] = ''

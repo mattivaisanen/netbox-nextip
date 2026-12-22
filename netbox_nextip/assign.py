@@ -155,7 +155,7 @@ def fill_in(obj, user, choice):
     obj.snapshot()
     for field, value in fields.items():
         setattr(obj, field, value)
-    obj._changelog_message = _('Next IP: set in Add IP')
+    obj._changelog_message = _('Next IP: selected in Add IP')
     obj.full_clean()
     obj.save()
     return True
@@ -167,8 +167,8 @@ def changelog_message(plan):
     if rule.pk:
         return _('Next IP: rule {rule}').format(rule=rule.name)
     if not rule.vlan_id:
-        return _('Next IP: prefix {prefix} picked in Add IP').format(prefix=plan.suggestion.prefix)
-    return _('Next IP: VLAN {vlan} picked in Add IP (no rule)').format(vlan=rule.vlan)
+        return _('Next IP: prefix {prefix} selected in Add IP').format(prefix=plan.suggestion.prefix)
+    return _('Next IP: VLAN {vlan} selected in Add IP (no rule)').format(vlan=rule.vlan)
 
 
 def prepare_interface(obj, user, plan, message):

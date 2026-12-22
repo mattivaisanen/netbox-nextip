@@ -11,8 +11,8 @@ from . import naming
 from .choices import AddressOrderChoices, RuleObjectChoices
 
 SCOPE_ERROR = _(
-    'Give a region, use a VLAN from a VLAN group that has a scope or, for virtual machines, give clusters, '
-    'so the rule never applies everywhere by accident.'
+    'Select a region, or a VLAN from a VLAN group that has a scope. Rules for virtual machines can use '
+    'clusters instead. This prevents a rule from applying everywhere by mistake.'
 )
 
 
@@ -25,7 +25,8 @@ class IPRule(NetBoxModel):
     name = models.CharField(verbose_name=_('name'), max_length=100, unique=True)
     priority = models.PositiveIntegerField(
         verbose_name=_('priority'), default=100,
-        help_text=_('Lowest first. With equal priority, the rule with the narrowest scope wins.'),
+        help_text=_('Rules with a lower number are used first. If the priority is equal, the rule with the '
+                    'most specific scope is used.'),
     )
     enabled = models.BooleanField(verbose_name=_('enabled'), default=True)
     description = models.CharField(verbose_name=_('description'), max_length=200, blank=True)
@@ -37,23 +38,23 @@ class IPRule(NetBoxModel):
     )
     device_types = models.ManyToManyField(
         to='dcim.DeviceType', verbose_name=_('device types'), related_name='+', blank=True,
-        help_text=_('Devices of one of these types. Empty: any type.'),
+        help_text=_('Devices of these types. Leave blank for any type.'),
     )
     roles = models.ManyToManyField(
         to='dcim.DeviceRole', verbose_name=_('roles'), related_name='+', blank=True,
-        help_text=_('Devices or virtual machines with one of these roles. Empty: any role.'),
+        help_text=_('Devices or virtual machines with these roles. Leave blank for any role.'),
     )
     clusters = models.ManyToManyField(
         to='virtualization.Cluster', verbose_name=_('clusters'), related_name='+', blank=True,
-        help_text=_('Virtual machines in one of these clusters. Empty: any cluster.'),
+        help_text=_('Virtual machines in these clusters. Leave blank for any cluster.'),
     )
     region = models.ForeignKey(
         to='dcim.Region', verbose_name=_('region'), on_delete=models.PROTECT, related_name='+',
-        blank=True, null=True, help_text=_('Sites in this region or one below it.'),
+        blank=True, null=True, help_text=_('Sites in this region and its child regions.'),
     )
     site_group = models.ForeignKey(
         to='dcim.SiteGroup', verbose_name=_('site group'), on_delete=models.PROTECT, related_name='+',
-        blank=True, null=True, help_text=_('Sites in this group or one below it.'),
+        blank=True, null=True, help_text=_('Sites in this site group and its child groups.'),
     )
     site = models.ForeignKey(
         to='dcim.Site', verbose_name=_('site'), on_delete=models.PROTECT, related_name='+',
@@ -61,33 +62,33 @@ class IPRule(NetBoxModel):
     )
     location = models.ForeignKey(
         to='dcim.Location', verbose_name=_('location'), on_delete=models.PROTECT, related_name='+',
-        blank=True, null=True, help_text=_('Devices in this location or one below it.'),
+        blank=True, null=True, help_text=_('Devices in this location and its child locations.'),
     )
 
     # Where the address comes from and goes.
     vlan = models.ForeignKey(
         to='ipam.VLAN', verbose_name=_('VLAN'), on_delete=models.PROTECT, related_name='+',
         help_text=_(
-            'The address comes from this VLAN. A device the VLAN is not available to (by its site or VLAN '
-            'group scope) never matches the rule.'
+            'The address is taken from this VLAN. If the site or VLAN group of the VLAN does not include a '
+            'device, the rule does not match that device.'
         ),
     )
     interface_name = models.CharField(
         verbose_name=_('interface name'), max_length=64, default='Vlan{vid}',
         help_text=_(
-            'Name of the new interface. Fields: {vid}, {vlan} (VLAN name) and {n}, the lowest number from 0 '
-            'that gives a name not in use yet. Without {n}, an existing interface with this name and no other '
-            'VLAN is used instead of creating one.'
+            'Name of the new interface. Available fields: {vid}, {vlan} (the VLAN name) and {n} (the lowest '
+            'number, starting from 0, that gives an unused name). Without {n}, an existing interface with '
+            'this name is used if it has no other VLAN.'
         ),
     )
     interface_type = models.CharField(
         verbose_name=_('interface type'), max_length=50,
         choices=InterfaceTypeChoices, default=InterfaceTypeChoices.TYPE_VIRTUAL,
-        help_text=_('Devices only. VM interfaces have no type.'),
+        help_text=_('For devices only. Virtual machine interfaces have no type.'),
     )
     mgmt_only = models.BooleanField(
         verbose_name=_('management only'), default=False,
-        help_text=_('Devices only: mark the new interface management-only.'),
+        help_text=_('For devices only. Marks the new interface as management only.'),
     )
 
     # How the address is picked and what it gets.
@@ -96,18 +97,18 @@ class IPRule(NetBoxModel):
         choices=AddressOrderChoices, default=AddressOrderChoices.AFTER_LAST,
     )
     fill_gaps = models.BooleanField(
-        verbose_name=_('fill gaps'), default=False,
-        help_text=_('Also use free addresses between used ones.'),
+        verbose_name=_('reuse free addresses'), default=False,
+        help_text=_('Also use available addresses between used addresses.'),
     )
     skip_first = models.PositiveSmallIntegerField(
-        verbose_name=_('skip first'), default=0,
-        help_text=_('More addresses at the start of a prefix never handed out, after the network address and '
-                    'the gateway. Not used for IP ranges.'),
+        verbose_name=_('skip at start'), default=0,
+        help_text=_('How many addresses to skip at the start of a prefix, after the network address and the '
+                    'gateway. Does not apply to IP ranges.'),
     )
     skip_last = models.PositiveSmallIntegerField(
-        verbose_name=_('skip last'), default=0,
-        help_text=_('More addresses at the end of a prefix never handed out, before the broadcast address. '
-                    'Not used for IP ranges.'),
+        verbose_name=_('skip at end'), default=0,
+        help_text=_('How many addresses to skip at the end of a prefix, before the broadcast address. Does '
+                    'not apply to IP ranges.'),
     )
     ip_status = models.CharField(
         verbose_name=_('IP status'), max_length=50,
@@ -118,12 +119,12 @@ class IPRule(NetBoxModel):
     )
     dns_name = models.CharField(
         verbose_name=_('DNS name'), max_length=255, blank=True,
-        help_text=_('Template, such as {device}.example.com. Fields: {device}, {interface}, {vid}, {vlan}, '
-                    '{site}. Empty: none.'),
+        help_text=_('Template for the DNS name, for example {device}.example.com. Available fields: '
+                    '{device}, {interface}, {vid}, {vlan}, {site}. Leave blank for no DNS name.'),
     )
     make_primary = models.BooleanField(
-        verbose_name=_('make primary'), default=True,
-        help_text=_('The new address becomes the primary IPv4 of the device or VM.'),
+        verbose_name=_('set as primary'), default=True,
+        help_text=_('Set the new address as the primary IPv4 address of the device or virtual machine.'),
     )
 
     class Meta:
@@ -142,7 +143,7 @@ class IPRule(NetBoxModel):
         super().clean()
         errors = {}
         if not self.for_devices and self.location_id:
-            errors['location'] = _('Virtual machines have no location.')
+            errors['location'] = _('A location cannot be used for virtual machines.')
         elif self.location_id and self.site_id and self.location.site_id != self.site_id:
             # Such a rule could never match.
             errors['location'] = _('The location is not in the rule\'s site.')
@@ -163,10 +164,10 @@ class IPRule(NetBoxModel):
         """
         errors = {}
         if object_type == RuleObjectChoices.DEVICE and clusters:
-            errors['clusters'] = _('Clusters are for virtual machine rules.')
+            errors['clusters'] = _('Clusters can only be used in rules for virtual machines.')
         if object_type == RuleObjectChoices.VIRTUAL_MACHINE:
             if device_types:
-                errors['device_types'] = _('Device types are for device rules.')
+                errors['device_types'] = _('Device types can only be used in rules for devices.')
             rule = IPRule(object_type=object_type, region=region, vlan=vlan)
             if not rule.has_scope(has_clusters=bool(clusters)):
                 errors['region'] = SCOPE_ERROR

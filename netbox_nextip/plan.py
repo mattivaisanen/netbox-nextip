@@ -35,10 +35,10 @@ NO_INTERFACE = 'no-interface'      # an address from a prefix, but no interface 
 
 # Interface problems, in words: Add IP refuses with these when the popup chose the interface.
 INTERFACE_PROBLEMS = {
-    INTERFACE_IN_USE: _('the interface is in another VLAN, a trunk, disabled or a LAG member'),
-    NAME_TAKEN: _('an interface with that name exists already; pick it under "Existing interface"'),
-    INTERFACE_GONE: _('the interface was deleted in the meantime'),
-    NO_INTERFACE: _('choose the interface'),
+    INTERFACE_IN_USE: _('the interface is in another VLAN, is a trunk, is disabled or is a LAG member'),
+    NAME_TAKEN: _('an interface with this name already exists; select it under "Existing interface"'),
+    INTERFACE_GONE: _('the interface was deleted'),
+    NO_INTERFACE: _('select an interface'),
 }
 
 

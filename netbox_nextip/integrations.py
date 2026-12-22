@@ -25,6 +25,7 @@ def change_approval_context():
     try:
         from netbox_change_approval.context import batch_scope, current_batch
     except ImportError:
-        logger.warning('netbox-change-approval is enabled but has no batch_scope; Add IP is not batched')
+        logger.warning('netbox-change-approval is enabled but has no batch_scope, so the changes of Add IP '
+                       'are not grouped into one request')
         return None
     return batch_scope, current_batch

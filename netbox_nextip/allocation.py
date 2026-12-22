@@ -50,8 +50,8 @@ REUSABLE_STATUSES = (IPAddressStatusChoices.STATUS_ACTIVE, IPAddressStatusChoice
 TYPED_PROBLEMS = {
     'bad-address': _('not an IPv4 address'),
     'not-in-vlan': _('the address is not in an active prefix of this VLAN'),
-    'not-in-prefix': _('the address is not in the prefix (or is in a smaller prefix inside it)'),
-    'reserved': _("the address is the prefix's network, gateway or broadcast address"),
+    'not-in-prefix': _('the address is not in the prefix, or belongs to a smaller prefix inside it'),
+    'reserved': _('the address is the network, gateway or broadcast address of the prefix'),
     'taken': _('the address is already in use'),
 }
 
