@@ -22,6 +22,10 @@ class IPRuleTable(NetBoxTable):
 
     class Meta(NetBoxTable.Meta):
         model = IPRule
+        empty_text = _(
+            'No IP rules found. '
+            'An IP rule gives new devices and virtual machines the next free address of a VLAN.'
+        )
         fields = (
             'pk', 'id', 'priority', 'name', 'enabled', 'object_type', 'device_types', 'clusters', 'roles', 'region',
             'site_group', 'site', 'location', 'vlan', 'interface_name', 'interface_type', 'order', 'fill_gaps',

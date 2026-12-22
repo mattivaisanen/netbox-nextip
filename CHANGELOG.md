@@ -64,6 +64,10 @@ Changed:
   and shows while the device has no primary IPv4.
 - In a /30 both hosts can be handed out; only network and broadcast are
   kept out (before: the first host too, as a gateway).
+- The rule form shows the needed settings first. More conditions and options
+  are behind headings that open on click; a heading opens by itself when
+  something in it is set. Tags can now be set on the form.
+- An empty list of IP rules says what a rule is for.
 
 Fixed:
 

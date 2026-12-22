@@ -166,6 +166,8 @@ class IPRuleView(generic.ObjectView):
 class IPRuleEditView(generic.ObjectEditView):
     queryset = IPRule.objects.all()
     form = forms.IPRuleForm
+    template_name = 'netbox_nextip/folded_edit.html'
+    htmx_template_name = 'netbox_nextip/inc/folded_form.html'
 
 
 @register_model_view(IPRule, 'bulk_import', path='import', detail=False)
