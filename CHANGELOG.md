@@ -51,6 +51,12 @@ Changed:
 
 Fixed:
 
+- Add IP checks object permissions on the device or VM, the interface and
+  a reused address the same way as NetBox's own edit forms. Users with
+  limited permissions may see "permission denied" where Add IP worked
+  before.
+- Adding an address from the create form while someone else uses Add IP can
+  no longer give both the same address.
 - netbox-change-approval is only used when it is in `PLUGINS`, not merely
   installed.
 - The *IP Rules* menu entry and its *Add* button are translated.

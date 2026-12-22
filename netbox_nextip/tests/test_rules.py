@@ -2,8 +2,9 @@
 from io import StringIO
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
+from django.db import connection
 from django.test import override_settings, TestCase
 from django.urls import reverse
 
@@ -11,6 +12,9 @@ from core.models import ObjectType
 from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Region, Site
 from extras.models import Tag
 from ipam.models import IPAddress, Prefix, VLAN, VLANGroup, VRF
+from netbox.constants import ADVISORY_LOCK_KEYS
+from users.models import ObjectPermission
+from virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface
 
 from ..assign import assign
 from ..models import IPRule
@@ -93,6 +97,62 @@ class RuleTests(TestCase):
         Device.objects.filter(pk=self.device.pk).update(primary_ip4=ip)
         self.assertIsNone(assign(stale, self.user))
         self.assertEqual(IPAddress.objects.count(), 2)
+
+    def test_change_permission_before_write(self):
+        """Add IP needs the user's change permission on each object as it is before the change."""
+        cluster = Cluster.objects.create(
+            name='Cluster 1', type=ClusterType.objects.create(name='Type', slug='type'),
+        )
+        vm = VirtualMachine.objects.create(name='vm1', cluster=cluster)
+        eth0 = VMInterface.objects.create(virtual_machine=vm, name='eth0')
+        reserved = IPAddress.objects.create(address='10.1.10.20/24', status='reserved')
+        user = get_user_model().objects.create(username='limited')
+        permissions = {}
+        for model, actions in (
+            (IPAddress, ['add']), (VMInterface, ['add']),
+            (VirtualMachine, ['change']), (VMInterface, ['change']), (IPAddress, ['change']),
+        ):
+            permission = ObjectPermission.objects.create(name=f'{model.__name__} {actions[0]}', actions=actions)
+            permission.object_types.set([ObjectType.objects.get_for_model(model)])
+            permission.users.add(user)
+            permissions[model] = permission   # the change permission, when a model has both
+
+        new_interface = {'vlan': self.vlan, 'interface_name': 'eth1'}
+        cases = (
+            (VirtualMachine, {'site__name': 'Site 1'}, {**new_interface, 'site': self.site}),
+            (VirtualMachine, {'primary_ip4__isnull': False}, new_interface),
+            (VMInterface, {'mode': 'access'}, {'vlan': self.vlan, 'interface': eth0}),
+            (IPAddress, {'status': 'active'}, {**new_interface, 'ip_address': '10.1.10.20'}),
+        )
+        for model, constraints, choice in cases:
+            with self.subTest(model=model.__name__, constraints=constraints):
+                ObjectPermission.objects.filter(pk=permissions[model].pk).update(constraints=constraints)
+                # A new user object each time: NetBox caches the permissions on it.
+                with self.assertRaises(PermissionDenied):
+                    assign(vm, get_user_model().objects.get(pk=user.pk), choice)
+                ObjectPermission.objects.filter(pk=permissions[model].pk).update(constraints=None)
+                vm.refresh_from_db()
+                eth0.refresh_from_db()
+                reserved.refresh_from_db()
+                self.assertEqual(
+                    (vm.site, vm.primary_ip4, eth0.untagged_vlan, reserved.status, vm.interfaces.count()),
+                    (None, None, None, 'reserved', 1),
+                )
+
+        # Without the limits, the same user may do it.
+        ip = assign(vm, get_user_model().objects.get(pk=user.pk), cases[-1][2])
+        self.assertEqual((ip.pk, ip.status), (reserved.pk, 'active'))
+
+    def test_lock_is_kept_until_commit(self):
+        """In a surrounding transaction (the create forms), the address lock is held until that one ends."""
+        self.rule('city', region=self.city)
+        assign(self.device, self.user)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objid = %s",
+                [ADVISORY_LOCK_KEYS['available-ips']],
+            )
+            self.assertEqual(cursor.fetchone()[0], 1)
 
     def test_only_interface_is_used(self):
         """A device with one interface gets the address there, unless it is a trunk; with two, a new interface."""

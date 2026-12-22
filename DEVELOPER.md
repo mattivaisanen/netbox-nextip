@@ -12,7 +12,7 @@ How the plugin works and why, for anyone changing it.
 | `allocation.py` | Which address: the VLAN's prefixes and ranges, the reserved addresses of a prefix, and `free_number()`. Reads only. |
 | `naming.py` | The interface name and DNS name templates. |
 | `signals.py` | Disables a rule when its last device type, role or cluster is deleted (`connect()`, called from `NextIPConfig.ready()`, with a `dispatch_uid` per receiver). With a request, NetBox's own `pre_delete` handler removes the entry from the rule first, so `rule_list_changed()` (m2m `post_remove`) tells a deletion from an edit by NetBox's internal `core.signals._signals_received.pre_delete`. |
-| `assign.py` | `assign()`: what Add IP does. Plans again under the available-ips lock, creates or updates the interface, creates the address, sets the primary IP, then checks object permissions. |
+| `assign.py` | `assign()`: what Add IP does. Plans again under the available-ips lock, creates or updates the interface, creates the address and sets the primary IP. Checks object permissions before and after each change. |
 | `integrations.py` | Optional plugins. `has_change_approval()` checks `apps.is_installed()`; netbox-change-approval's `batch_scope` is imported only when it is enabled. |
 | `management/commands/prepare_nextip_uninstall.py` | Before removing the plugin: deletes NetBox's rows about IP rules and takes the IP rule object type off tags, custom fields, permissions and the like. |
 | `template_content.py`, `templates/.../inc/add_ip_button.html` | *Add IP address* in the button bar (`buttons()`) while there is no primary IPv4; opens the popup. |
@@ -62,17 +62,26 @@ pool.
 
 ## Add IP
 
-`assign()` holds NetBox's available-ips advisory lock, reloads the object
-(`refresh_from_db()`) and plans again inside it. The reload makes a second
-click wait and then see the primary IP the first one set. The address shown on the page may have been taken; the view
-says so when the created address differs from the posted `address`. Writes
+`assign()` takes NetBox's available-ips advisory lock, reloads the object
+(`refresh_from_db()`) and plans again inside it. `lock_available_ips()` uses
+`pg_advisory_xact_lock()` with NetBox's key, so the lock is held until the
+outermost transaction ends. The create forms run `assign()` inside NetBox's
+own transaction, and the address is not visible to others before that one
+commits. The reload makes a second click wait and then see the primary IP
+the first one set. The address shown on the page may have been taken; the
+view says so when the created address differs from the posted `address`. Writes
 use `full_clean()` and `save()` (change log, events). The only interface of a
 device, or an existing interface named by a template without `{n}`, is
 reused when `plan.takes_vlan()` allows it: it has the rule's VLAN already,
 or it has no untagged VLAN and is not a trunk. It gets mode access (if it
-had none) and the VLAN. On failure (also an `IntegrityError` from an
-address made outside the lock) the view sends `clear_events`, so no
-webhooks fire for the rolled-back objects.
+had none) and the VLAN.
+
+Object permissions are checked twice, like in NetBox's own edit views:
+`require_change()` on an existing object as it is before the write, and
+`check_permissions()` on everything as written.
+
+On failure (also an `IntegrityError` from an address made outside the
+lock) the view sends `clear_events`, so no webhooks fire for the rolled-back objects.
 
 With netbox-change-approval, each write that needs approval would be its own
 request: the new interface, the new address and the device's primary IP
