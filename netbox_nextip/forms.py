@@ -24,6 +24,7 @@ from virtualization.models import Cluster
 from . import naming
 from .allocation import containing_prefixes, parse_address
 from .choices import AddressOrderChoices, RuleObjectChoices
+from .form_sections import FoldedFieldSet, FoldedFormMixin
 from .models import IPRule, available_vlans
 from .plan import available_prefixes, is_device, placed, rule_for_vlan, usable_interface
 
@@ -32,7 +33,7 @@ def _help(field):
     return IPRule._meta.get_field(field).help_text
 
 
-class IPRuleForm(NetBoxModelForm):
+class IPRuleForm(FoldedFormMixin, NetBoxModelForm):
     device_types = DynamicModelMultipleChoiceField(
         queryset=DeviceType.objects.all(), required=False, label=_('Device types'), help_text=_help('device_types'),
     )
@@ -61,12 +62,15 @@ class IPRuleForm(NetBoxModelForm):
     )
 
     fieldsets = (
-        FieldSet('name', 'priority', 'enabled', 'description', name=_('Rule')),
-        FieldSet('object_type', 'device_types', 'clusters', 'roles', name=_('Applies to')),
-        FieldSet('region', 'site_group', 'site', 'location', name=_('Scope')),
-        FieldSet('vlan', 'interface_name', 'interface_type', 'mgmt_only', name=_('Interface')),
-        FieldSet('order', 'fill_gaps', 'skip_first', 'skip_last', name=_('Address')),
-        FieldSet('ip_status', 'ip_role', 'dns_name', 'make_primary', name=_('New IP address')),
+        FieldSet('name', name=_('Rule')),
+        FieldSet('object_type', 'device_types', 'clusters', 'roles', 'site', name=_('Applies To')),
+        FieldSet('vlan', 'interface_name', name=_('Address')),
+        FoldedFieldSet('region', 'site_group', 'location', name=_('More Conditions')),
+        FoldedFieldSet(
+            'order', 'fill_gaps', 'skip_first', 'skip_last', 'ip_status', 'ip_role', 'dns_name', 'make_primary',
+            'interface_type', 'mgmt_only', name=_('Address and Interface Options'),
+        ),
+        FoldedFieldSet('description', 'enabled', 'priority', 'tags', name=_('More About the Rule')),
     )
 
     # Fields only one kind of rule uses; the form leaves out the other kind's (see __init__).
