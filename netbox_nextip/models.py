@@ -218,8 +218,8 @@ class IPRule(NetBoxModel):
             not self.roles.all(),
         )
 
-    def matches(self, obj):
-        """True when this rule is for the device or VM obj."""
+    def matches(self, obj, place):
+        """True when this rule is for the device or VM obj. place: Place(obj), shared by all rules checked."""
         if obj._meta.model_name != self.object_type:
             return False
         if not self.has_scope(has_clusters=bool(self.clusters.all())):
@@ -233,39 +233,59 @@ class IPRule(NetBoxModel):
             types = {t.pk for t in self.device_types.all()}
             if types and obj.device_type_id not in types:
                 return False
-            if self.location_id and not _within(obj.location, self.location):
+            if self.location_id and self.location_id not in place.locations:
                 return False
         else:
             clusters = {c.pk for c in self.clusters.all()}
             if clusters and obj.cluster_id not in clusters:
                 return False
-        site = obj.site
-        if self.site_id and (site is None or site.pk != self.site_id):
+        if self.site_id and obj.site_id != self.site_id:
             return False
-        if self.region_id and not _within(site and site.region, self.region):
+        if self.region_id and self.region_id not in place.regions:
             return False
-        if self.site_group_id and not _within(site and site.group, self.site_group):
+        if self.site_group_id and self.site_group_id not in place.site_groups:
             return False
-        return self.vlan_available(obj)
+        return self.vlan_id in place.vlans
 
     def vlan_available(self, obj):
         """True when NetBox lets obj use the rule's VLAN (by site or VLAN group scope)."""
-        if self.for_devices:
-            vlans = VLAN.objects.get_for_device(obj)
-        else:
-            vlans = VLAN.objects.get_for_virtualmachine(obj)
-        return vlans.filter(pk=self.vlan_id).exists()
+        return available_vlans(obj).filter(pk=self.vlan_id).exists()
 
     @classmethod
     def for_object(cls, obj):
         """The rule for a device or VM, or None."""
         rules = cls.objects.filter(enabled=True, object_type=obj._meta.model_name).select_related(
             'vlan__group__scope_type', 'region', 'site_group', 'site', 'location',
-        ).prefetch_related('device_types', 'roles', 'clusters')
+        ).prefetch_related('device_types', 'roles', 'clusters', 'vlan__group__scope')
         rules = sorted(rules, key=lambda rule: (rule.priority, rule.scope_depth(), rule.name))
-        return next((rule for rule in rules if rule.matches(obj)), None)
+        if not rules:
+            return None
+        place = Place(obj, {rule.vlan_id for rule in rules})
+        return next((rule for rule in rules if rule.matches(obj, place)), None)
 
 
-def _within(node, ancestor):
-    """True when the region, site group or location node is ancestor or below it."""
-    return node is not None and node.get_ancestors(include_self=True).filter(pk=ancestor.pk).exists()
+class Place:
+    """
+    Where a device or VM is, as sets of IDs: its region, site group and
+    location, each with the ones above it, and which of vlan_ids it may use.
+    Read once, so the number of queries does not grow with the number of rules.
+    """
+
+    def __init__(self, obj, vlan_ids):
+        site = obj.site
+        self.regions = _with_ancestors(site and site.region)
+        self.site_groups = _with_ancestors(site and site.group)
+        self.locations = _with_ancestors(getattr(obj, 'location', None))
+        self.vlans = set(available_vlans(obj).filter(pk__in=vlan_ids).values_list('pk', flat=True))
+
+
+def _with_ancestors(node):
+    """The IDs of a region, site group or location and of every one above it."""
+    return set(node.get_ancestors(include_self=True).values_list('pk', flat=True)) if node else set()
+
+
+def available_vlans(obj):
+    """The VLANs NetBox lets the device or VM use (by site, location, cluster and VLAN group scope)."""
+    if obj._meta.model_name == RuleObjectChoices.DEVICE:
+        return VLAN.objects.get_for_device(obj)
+    return VLAN.objects.get_for_virtualmachine(obj)

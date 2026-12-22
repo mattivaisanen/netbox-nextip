@@ -214,13 +214,6 @@ def is_device(obj):
     return obj._meta.model_name == 'device'
 
 
-def available_vlans(obj):
-    """The VLANs NetBox lets the device or VM use (by site, location, cluster and VLAN group scope)."""
-    if is_device(obj):
-        return VLAN.objects.get_for_device(obj)
-    return VLAN.objects.get_for_virtualmachine(obj)
-
-
 def available_prefixes(obj):
     """
     The active IPv4 prefixes a device or VM may take an address from, for

@@ -3,20 +3,29 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext_lazy as _
 
+from dcim.choices import InterfaceTypeChoices
 from dcim.models import DeviceRole, DeviceType, Interface, Location, Region, Site, SiteGroup
+from ipam.choices import IPAddressRoleChoices, IPAddressStatusChoices
 from ipam.models import Prefix, VLAN, VLANGroup, VRF
-from netbox.forms import NetBoxModelFilterSetForm, NetBoxModelForm
-from utilities.forms.fields import DynamicModelChoiceField, DynamicModelMultipleChoiceField
+from netbox.forms import NetBoxModelBulkEditForm, NetBoxModelFilterSetForm, NetBoxModelForm, NetBoxModelImportForm
+from utilities.forms import add_blank_choice
+from utilities.forms.fields import (
+    CSVChoiceField,
+    CSVModelChoiceField,
+    CSVModelMultipleChoiceField,
+    DynamicModelChoiceField,
+    DynamicModelMultipleChoiceField,
+)
 from utilities.forms.rendering import FieldSet
 from utilities.forms.utils import get_field_value
-from utilities.forms.widgets import HTMXSelect
+from utilities.forms.widgets import BulkEditNullBooleanSelect, HTMXSelect
 from virtualization.models import Cluster
 
 from . import naming
 from .allocation import containing_prefixes, parse_address
-from .choices import RuleObjectChoices
-from .models import IPRule
-from .plan import available_prefixes, available_vlans, is_device, placed, rule_for_vlan, usable_interface
+from .choices import AddressOrderChoices, RuleObjectChoices
+from .models import available_vlans, IPRule
+from .plan import available_prefixes, is_device, placed, rule_for_vlan, usable_interface
 
 
 def _help(field):
@@ -109,16 +118,161 @@ class IPRuleFilterForm(NetBoxModelFilterSetForm):
     model = IPRule
     fieldsets = (
         FieldSet('q', 'filter_id', 'tag'),
-        FieldSet('enabled', 'object_type', 'role_id', 'vlan_id', 'region_id', 'site_id', name=_('Rule')),
+        FieldSet('enabled', 'object_type', 'device_type_id', 'cluster_id', 'role_id', 'vlan_id', name=_('Rule')),
+        FieldSet('region_id', 'site_group_id', 'site_id', 'location_id', name=_('Scope')),
     )
     enabled = forms.NullBooleanField(required=False, label=_('Enabled'), widget=forms.Select(choices=(
         ('', '---------'), ('true', _('Yes')), ('false', _('No')),
     )))
     object_type = forms.MultipleChoiceField(choices=RuleObjectChoices, required=False, label=_('Applies to'))
+    device_type_id = DynamicModelMultipleChoiceField(
+        queryset=DeviceType.objects.all(), required=False, label=_('Device type'),
+    )
+    cluster_id = DynamicModelMultipleChoiceField(queryset=Cluster.objects.all(), required=False, label=_('Cluster'))
     role_id = DynamicModelMultipleChoiceField(queryset=DeviceRole.objects.all(), required=False, label=_('Role'))
     vlan_id = DynamicModelMultipleChoiceField(queryset=VLAN.objects.all(), required=False, label=_('VLAN'))
     region_id = DynamicModelMultipleChoiceField(queryset=Region.objects.all(), required=False, label=_('Region'))
+    site_group_id = DynamicModelMultipleChoiceField(
+        queryset=SiteGroup.objects.all(), required=False, label=_('Site group'),
+    )
     site_id = DynamicModelMultipleChoiceField(queryset=Site.objects.all(), required=False, label=_('Site'))
+    location_id = DynamicModelMultipleChoiceField(queryset=Location.objects.all(), required=False, label=_('Location'))
+
+
+class IPRuleBulkEditForm(NetBoxModelBulkEditForm):
+    """
+    Every field except the name and the ones only one kind of rule has a
+    list for (applies to, device types, clusters): those are edited per rule.
+    """
+    model = IPRule
+
+    priority = forms.IntegerField(min_value=0, required=False, label=_('Priority'))
+    enabled = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Enabled'))
+    description = forms.CharField(max_length=200, required=False, label=_('Description'))
+    roles = DynamicModelMultipleChoiceField(queryset=DeviceRole.objects.all(), required=False, label=_('Roles'))
+    region = DynamicModelChoiceField(queryset=Region.objects.all(), required=False, label=_('Region'))
+    site_group = DynamicModelChoiceField(queryset=SiteGroup.objects.all(), required=False, label=_('Site group'))
+    site = DynamicModelChoiceField(queryset=Site.objects.all(), required=False, label=_('Site'))
+    location = DynamicModelChoiceField(
+        queryset=Location.objects.all(), required=False, label=_('Location'), query_params={'site_id': '$site'},
+    )
+    vlan = DynamicModelChoiceField(queryset=VLAN.objects.all(), required=False, label=_('VLAN'))
+    interface_name = forms.CharField(max_length=64, required=False, label=_('Interface name'))
+    interface_type = forms.ChoiceField(
+        choices=add_blank_choice(InterfaceTypeChoices), required=False, label=_('Interface type'),
+    )
+    mgmt_only = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Management only'))
+    order = forms.ChoiceField(choices=add_blank_choice(AddressOrderChoices), required=False, label=_('Order'))
+    fill_gaps = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Fill gaps'))
+    skip_first = forms.IntegerField(min_value=0, required=False, label=_('Skip first'))
+    skip_last = forms.IntegerField(min_value=0, required=False, label=_('Skip last'))
+    ip_status = forms.ChoiceField(
+        choices=add_blank_choice(IPAddressStatusChoices), required=False, label=_('IP status'),
+    )
+    ip_role = forms.ChoiceField(choices=add_blank_choice(IPAddressRoleChoices), required=False, label=_('IP role'))
+    dns_name = forms.CharField(max_length=255, required=False, label=_('DNS name'))
+    make_primary = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label=_('Make primary'))
+
+    fieldsets = (
+        FieldSet('priority', 'enabled', 'description', 'roles', name=_('Rule')),
+        FieldSet('region', 'site_group', 'site', 'location', name=_('Scope')),
+        FieldSet('vlan', 'interface_name', 'interface_type', 'mgmt_only', name=_('Interface')),
+        FieldSet('order', 'fill_gaps', 'skip_first', 'skip_last', name=_('Address')),
+        FieldSet('ip_status', 'ip_role', 'dns_name', 'make_primary', name=_('New IP address')),
+    )
+    nullable_fields = ('description', 'roles', 'region', 'site_group', 'site', 'location', 'ip_role', 'dns_name')
+
+
+class IPRuleImportForm(NetBoxModelImportForm):
+    """
+    Rules from CSV, JSON or YAML. Columns left out get the rule's defaults;
+    with an id column, they keep the rule's own values.
+    """
+    object_type = CSVChoiceField(choices=RuleObjectChoices, label=_('Applies to'))
+    priority = forms.IntegerField(min_value=0, required=False, label=_('Priority'))
+    device_types = CSVModelMultipleChoiceField(
+        queryset=DeviceType.objects.all(), to_field_name='slug', required=False, label=_('Device types'),
+        help_text=_('Device type slugs separated by commas, encased with double quotes'),
+    )
+    clusters = CSVModelMultipleChoiceField(
+        queryset=Cluster.objects.all(), to_field_name='name', required=False, label=_('Clusters'),
+        help_text=_('Cluster names separated by commas, encased with double quotes'),
+    )
+    roles = CSVModelMultipleChoiceField(
+        queryset=DeviceRole.objects.all(), to_field_name='slug', required=False, label=_('Roles'),
+        help_text=_('Role slugs separated by commas, encased with double quotes'),
+    )
+    region = CSVModelChoiceField(
+        queryset=Region.objects.all(), to_field_name='slug', required=False, label=_('Region'),
+        help_text=_('Region slug'),
+    )
+    site_group = CSVModelChoiceField(
+        queryset=SiteGroup.objects.all(), to_field_name='slug', required=False, label=_('Site group'),
+        help_text=_('Site group slug'),
+    )
+    site = CSVModelChoiceField(
+        queryset=Site.objects.all(), to_field_name='name', required=False, label=_('Site'), help_text=_('Site name'),
+    )
+    location = CSVModelChoiceField(
+        queryset=Location.objects.all(), to_field_name='name', required=False, label=_('Location'),
+        help_text=_('Location name (in the rule\'s site, when it has one)'),
+    )
+    vlan_group = CSVModelChoiceField(
+        queryset=VLANGroup.objects.all(), to_field_name='name', required=False, label=_('VLAN group'),
+        help_text=_('The VLAN\'s group, to tell apart VLANs with the same ID'),
+    )
+    vlan = CSVModelChoiceField(
+        queryset=VLAN.objects.all(), to_field_name='vid', label=_('VLAN'), help_text=_('VLAN ID (1 to 4094)'),
+    )
+    interface_name = forms.CharField(max_length=64, required=False, label=_('Interface name'))
+    interface_type = CSVChoiceField(choices=InterfaceTypeChoices, required=False, label=_('Interface type'))
+    order = CSVChoiceField(choices=AddressOrderChoices, required=False, label=_('Order'))
+    skip_first = forms.IntegerField(min_value=0, required=False, label=_('Skip first'))
+    skip_last = forms.IntegerField(min_value=0, required=False, label=_('Skip last'))
+    ip_status = CSVChoiceField(choices=IPAddressStatusChoices, required=False, label=_('IP status'))
+    ip_role = CSVChoiceField(choices=IPAddressRoleChoices, required=False, label=_('IP role'))
+
+    class Meta:
+        model = IPRule
+        fields = (
+            'name', 'priority', 'enabled', 'description', 'object_type', 'device_types', 'clusters', 'roles', 'region',
+            'site_group', 'site', 'location', 'vlan_group', 'vlan', 'interface_name', 'interface_type', 'mgmt_only',
+            'order', 'fill_gaps', 'skip_first', 'skip_last', 'ip_status', 'ip_role', 'dns_name', 'make_primary', 'tags',
+        )
+
+    def __init__(self, data=None, *args, **kwargs):
+        super().__init__(data, *args, **kwargs)
+        # VLAN IDs and location names repeat, so look them up in the given group and site.
+        for name, parent, lookup in (('vlan', 'vlan_group', 'group'), ('location', 'site', 'site')):
+            if data and data.get(parent):
+                key = f'{lookup}__{self.fields[parent].to_field_name}'
+                self.fields[name].queryset = self.fields[name].queryset.filter(**{key: data[parent]})
+
+    def clean_enabled(self):
+        # A checkbox left out reads as False, but the default is on.
+        return self.cleaned_data['enabled'] if 'enabled' in self.data else True
+
+    def clean_make_primary(self):
+        return self.cleaned_data['make_primary'] if 'make_primary' in self.data else True
+
+    def clean(self):
+        super().clean()
+
+        def value(name, many=False):
+            # Updating a rule: a column left out keeps the rule's own value.
+            if name in self.fields or not self.instance.pk:
+                return self.cleaned_data.get(name)
+            current = getattr(self.instance, name)
+            return list(current.all()) if many else current
+
+        errors = IPRule.related_errors(
+            value('object_type'), value('region'), value('vlan'),
+            value('device_types', many=True), value('clusters', many=True),
+        )
+        if errors:
+            # As plain messages: an update has no form field for a column left out.
+            raise ValidationError(list(errors.values()))
+        return self.cleaned_data
 
 
 class AddIPForm(forms.Form):
@@ -194,7 +348,7 @@ class AddIPForm(forms.Form):
         data = data or {}
         # Only the popup's own fields; the CSRF token and shown address are not form data.
         super().__init__(data={key: data.get(key) for key in self.base_fields if key in data})
-        self.obj, self.confirm = obj, confirm
+        self.obj, self.user, self.confirm = obj, user, confirm
         for field in self.fields.values():
             field.widget.attrs['class'] = 'form-select no-ts'
         self.fields['ip_address'].widget.attrs.update({'class': 'form-control', 'placeholder': _('next free')})
@@ -411,7 +565,7 @@ class AddIPForm(forms.Form):
         if address is None:
             self.address_note = _('Not an IPv4 address.')
             return
-        prefixes = containing_prefixes(address)
+        prefixes = containing_prefixes(address, self.user)
         if not prefixes:
             self.address_note = _('No active prefix holds {address}; pick the VLAN.').format(address=address)
             return
@@ -448,7 +602,7 @@ class AddIPForm(forms.Form):
     def pick(self, name, queryset):
         """The chosen object of field name when it is in queryset, else None."""
         value = self.data.get(name)
-        if not value or not str(value).isdigit():
+        if not value or not str(value).isdecimal():
             return None
         return queryset.filter(pk=value).first()
 

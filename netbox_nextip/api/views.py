@@ -29,7 +29,7 @@ class UnassignedAddressViewSet(IPAddressViewSet):
         queryset = super().get_queryset()
         vlan_id = self.request.query_params.get('vlan_id', '')
         vlans = VLAN.objects.restrict(self.request.user, 'view')
-        vlan = vlans.filter(pk=vlan_id).first() if vlan_id.isdigit() else None
+        vlan = vlans.filter(pk=vlan_id).first() if vlan_id.isdecimal() else None
         if vlan is None:
             return queryset.none()
         return queryset.filter(pk__in=[ip.pk for ip in unassigned_addresses(vlan)])

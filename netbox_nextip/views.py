@@ -15,8 +15,11 @@ from virtualization.models import VirtualMachine
 from . import filtersets, forms, tables
 from .allocation import unassigned_addresses
 from .assign import assign, permissions_for, urls_for
-from .models import IPRule
+from .models import IPRule, SCOPE_ERROR
 from .plan import plan_for, view_flags
+
+# How many unused addresses the popup lists. Others can be typed.
+UNUSED_SHOWN = 100
 
 
 class AddIPView(ConditionalLoginRequiredMixin, View):
@@ -108,11 +111,11 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
         unassigned = []
         if (form.vlan or form.picked_prefix) and not obj.primary_ip4_id:
             # Addresses that exist there but are not in use: offered next to the IP field.
-            unassigned = unassigned_addresses(vlan=form.vlan, prefix=form.picked_prefix)
-            visible = set(IPAddress.objects.restrict(request.user, 'view').filter(
-                pk__in=[ip.pk for ip in unassigned],
-            ).values_list('pk', flat=True))
-            unassigned = [ip for ip in unassigned if ip.pk in visible]
+            # One more than is shown, to know whether there are more.
+            unassigned = unassigned_addresses(
+                vlan=form.vlan, prefix=form.picked_prefix,
+                among=IPAddress.objects.restrict(request.user, 'view'), limit=UNUSED_SHOWN + 1,
+            )
             plan = plan_for(form.target, vlan=form.vlan, address=form.address, **form.interface_choice())
             if plan.suggestion and plan.suggestion.address and not form.address:
                 # Fill the field with the suggested address (also while the interface is still missing);
@@ -126,7 +129,8 @@ class AddIPPopupView(ConditionalLoginRequiredMixin, View):
             'form': form,
             'rule': IPRule.for_object(obj),
             'plan': plan,
-            'unassigned': unassigned,
+            'unassigned': unassigned[:UNUSED_SHOWN],
+            'more_unassigned': len(unassigned) > UNUSED_SHOWN,
             'waiting': bool(form.missing()),
             'add_url': add_url,
             'popup_url': popup_url,
@@ -162,6 +166,32 @@ class IPRuleView(generic.ObjectView):
 class IPRuleEditView(generic.ObjectEditView):
     queryset = IPRule.objects.all()
     form = forms.IPRuleForm
+
+
+@register_model_view(IPRule, 'bulk_import', path='import', detail=False)
+class IPRuleBulkImportView(generic.BulkImportView):
+    queryset = IPRule.objects.all()
+    model_form = forms.IPRuleImportForm
+
+
+@register_model_view(IPRule, 'bulk_edit', path='edit', detail=False)
+class IPRuleBulkEditView(generic.BulkEditView):
+    queryset = IPRule.objects.all()
+    filterset = filtersets.IPRuleFilterSet
+    table = tables.IPRuleTable
+    form = forms.IPRuleBulkEditForm
+
+    def pre_save_operations(self, form, obj):
+        super().pre_save_operations(form, obj)
+        # The model leaves this check to the form, because a VM rule's clusters are saved after it (IPRule.clean()).
+        if not obj.has_scope(has_clusters=obj.clusters.exists()):
+            raise ValidationError(f'{obj}: {SCOPE_ERROR}')
+
+
+@register_model_view(IPRule, 'bulk_rename', path='rename', detail=False)
+class IPRuleBulkRenameView(generic.BulkRenameView):
+    queryset = IPRule.objects.all()
+    filterset = filtersets.IPRuleFilterSet
 
 
 @register_model_view(IPRule, 'delete')

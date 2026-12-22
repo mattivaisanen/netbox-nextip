@@ -79,7 +79,7 @@
       {# Addresses that exist there but are not in use: picking one puts it in the field (forms.AddIPForm). #}
       {% if unassigned %}<div class="mb-2">
         <select name="unused" class="form-select no-ts" aria-label="{% trans 'Unused addresses' %}">
-          <option value="">{% blocktrans count counter=unassigned|length %}{{ counter }} unused address{% plural %}{{ counter }} unused addresses{% endblocktrans %}</option>
+          <option value="">{% if more_unassigned %}{% blocktrans with counter=unassigned|length %}First {{ counter }} unused addresses (type any other below){% endblocktrans %}{% else %}{% blocktrans count counter=unassigned|length %}{{ counter }} unused address{% plural %}{{ counter }} unused addresses{% endblocktrans %}{% endif %}</option>
           {% for ip in unassigned %}<option value="{{ ip.address.ip }}">{{ ip.address.ip }} &middot; {{ ip.get_status_display }}{% if ip.dns_name %}, {{ ip.dns_name }}{% endif %}</option>{% endfor %}
         </select>
       </div>{% endif %}

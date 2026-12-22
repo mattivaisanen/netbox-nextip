@@ -207,13 +207,16 @@ def free_number(first, last, taken, used, order, fill_gaps):
     return candidate if candidate <= last else None
 
 
-def unassigned_addresses(vlan=None, prefix=None):
+def unassigned_addresses(vlan=None, prefix=None, among=None, limit=None):
     """
     The address objects in the VLAN's prefixes (or in prefix) that exist
     but are not in use, in address order: offered in the Add IP popup. Not in use means a
     REUSABLE_STATUSES status, on no interface and not the outside NAT
     address of another one. Never a prefix's network, gateway or broadcast
     address, and nothing inside a smaller prefix or a populated range.
+
+    among: only addresses in this queryset (such as those the user may
+    view). limit: stop after this many.
     """
     found = []
     for prefix in [prefix] if prefix is not None else vlan_prefixes(vlan):
@@ -223,10 +226,15 @@ def unassigned_addresses(vlan=None, prefix=None):
         candidates = prefix.get_child_ips().filter(
             assigned_object_id__isnull=True, nat_inside__isnull=True, status__in=REUSABLE_STATUSES,
         ).order_by('address')
-        found += [
-            ip for ip in candidates
-            if not any(start <= int(ip.address.ip) <= end for start, end in blocks)
-        ]
+        if among is not None:
+            candidates = candidates.filter(pk__in=among.values('pk'))
+        # Read in chunks: a prefix may hold tens of thousands of addresses, and limit stops early.
+        for ip in candidates.iterator(chunk_size=500):
+            if any(start <= int(ip.address.ip) <= end for start, end in blocks):
+                continue
+            found.append(ip)
+            if limit is not None and len(found) >= limit:
+                return found
     return found
 
 
@@ -243,9 +251,13 @@ def parse_address(text):
     return address
 
 
-def containing_prefixes(address):
-    """The active prefixes that hold address (a netaddr.IPAddress), the smallest first."""
-    prefixes = Prefix.objects.filter(
+def containing_prefixes(address, user=None):
+    """
+    The active prefixes that hold address (a netaddr.IPAddress), the smallest
+    first. With user, only those the user may view.
+    """
+    prefixes = Prefix.objects.restrict(user, 'view') if user else Prefix.objects.all()
+    prefixes = prefixes.filter(
         status=PrefixStatusChoices.STATUS_ACTIVE, prefix__net_contains_or_equals=str(address),
     ).select_related('vlan', 'vrf', 'tenant')
     return sorted(prefixes, key=lambda prefix: prefix.prefix.prefixlen, reverse=True)
@@ -282,7 +294,8 @@ def check_address(text, vlan=None, prefix=None):
     if objects:
         # One unused object can be assigned; one in use, or duplicates, can't.
         ip = objects[0]
-        if len(objects) > 1 or ip.pk not in {found.pk for found in unassigned_addresses(prefix=prefix)}:
+        unused = unassigned_addresses(prefix=prefix, among=IPAddress.objects.filter(pk=ip.pk))
+        if len(objects) > 1 or not unused:
             return Suggestion(problem='taken', prefix=prefix)
         return Suggestion(address=str(ip.address), prefix=prefix, existing=ip)
     iprange = next((
