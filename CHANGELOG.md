@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-22)
 
 New:
 
@@ -42,6 +42,7 @@ New:
 
 Changed:
 
+- Python 3.12 or later is required, as in NetBox 4.7.
 - Filtering rules by region, site group or location also finds rules for
   the ones below it, as in NetBox's own lists.
 - The create forms and the popup only suggest names and addresses from

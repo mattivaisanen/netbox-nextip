@@ -29,20 +29,22 @@ Everything a rule decides is a field on the rule, so there are no
 priority, then `scope_depth()` (location, site, site group, region, a deeper
 tree node first, then rules with device types or clusters, then rules with
 roles), then name, and
-returns the first that `matches()`. The cheap field checks run first; the
-last check asks NetBox whether the object may use the rule's VLAN
-(`VLAN.objects.get_for_device()` / `get_for_virtualmachine()`), so a rule
-whose VLAN is in a scoped VLAN group follows that group's scope.
+returns the first that `matches()`. The object's regions, site groups,
+locations and usable VLANs are read once into a `Place`, so the number of
+queries does not grow with the number of rules. The usable VLANs come from
+NetBox (`VLAN.objects.get_for_device()` / `get_for_virtualmachine()`), so a
+rule whose VLAN is in a scoped VLAN group follows that group's scope.
 
 Regions, site groups and locations are ltree models in NetBox 4.7;
-`_within()` uses `get_ancestors(include_self=True)`, which both tree
-backends have.
+`Place` uses `get_ancestors(include_self=True)`, which both tree backends
+have.
 
 A rule must have a region, a VLAN from a VLAN group with a scope, or (VM
 rules) clusters. Roles do not count as scope. Clusters and device types are many-to-many and not saved
 when `clean()` runs on a new rule, so those checks live in
-`related_errors()`, called by `IPRuleForm.clean()` and
-`IPRuleSerializer.validate()`.
+`related_errors()`, called by `IPRuleForm.clean()`,
+`IPRuleImportForm.clean()` and `IPRuleSerializer.validate()`. Bulk edit
+changes saved rules, so `IPRuleBulkEditView` calls `has_scope()` itself.
 
 ## Finding a free address
 
@@ -187,19 +189,34 @@ migrations, so changing those needs no migration.
 
 ## NetBox internals used
 
-Nothing is patched. The plugin uses, and would break if NetBox changed:
+Patched, by `create_form.install()` when NetBox starts:
+
+- `DeviceEditView.form`, `.template_name` and `.htmx_template_name`. If the
+  templates are not NetBox's own (NetBox renamed them, or another plugin
+  replaced them first), the device form is left alone and a warning is
+  logged.
+- `VirtualMachineEditView.form`.
+
+Used, and would break if NetBox changed:
 
 - `VLANQuerySet.get_for_device()` and `get_for_virtualmachine()`.
 - `Prefix.get_child_ips()`, `Prefix.get_child_ranges()`,
   `IPRange.get_child_ips()`.
 - `get_ancestors()` and `level` on regions, site groups and locations.
+- The cached scope fields of prefixes and clusters (`_site`, `_region`,
+  `_site_group`, `_location`).
 - The `available-ips` advisory lock key and `core.signals.clear_events`.
 - The private `core.signals._signals_received` (see `signals.py`); without
   it, only rules whose entries are deleted outside a request are disabled.
-- `PluginTemplateExtension.right_page()`, NetBox's `#htmx-modal` and `_changelog_message`.
+- `PluginTemplateExtension.buttons()`, NetBox's `#htmx-modal` and
+  `_changelog_message`.
 
 ## Tests
 
 `python manage.py test netbox_nextip` from a NetBox checkout. The suite is
-small on purpose: `free_number()` without a database, rule precedence, and
-one Add IP click.
+small on purpose: `test_allocation.py` tests `free_number()` without a
+database, `test_rules.py` rule precedence, Add IP and the popup, and
+`test_forms.py` the create forms, import, bulk edit and filters.
+
+Pull requests are tested on the newest supported NetBox. Run the workflow by
+hand before a release to test the oldest one too.
