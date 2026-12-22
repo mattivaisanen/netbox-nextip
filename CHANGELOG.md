@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-22)
 
 New:
 
@@ -34,9 +34,22 @@ New:
   templates. Address: next free, typed, or an existing unused one
   (`/api/plugins/nextip/unassigned-addresses/`). When the address can't be
   added, nothing is created.
+- IP rules can be imported (CSV, JSON or YAML), edited in bulk and renamed
+  in bulk. The *Import* and *Edit Selected* buttons on the rule list did
+  nothing before.
+- The rule list can be filtered by device type, cluster, site group and
+  location.
 
 Changed:
 
+- Python 3.12 or later is required, as in NetBox 4.7.
+- Filtering rules by region, site group or location also finds rules for
+  the ones below it, as in NetBox's own lists.
+- The create forms and the popup only suggest names and addresses from
+  VLANs and prefixes the user may view.
+- The popup lists at most 100 unused addresses; any other can be typed.
+- Finding the rule of a device takes the same time with many rules as with
+  one.
 - The Add IP popup is laid out in three steps (interface, address source,
   address), with pills of equal width and a one-line summary next to the
   button instead of the preview table.
@@ -57,6 +70,12 @@ Fixed:
   before.
 - Adding an address from the create form while someone else uses Add IP can
   no longer give both the same address.
+- The create form no longer says an address was added when NetBox refused
+  the new device or VM.
+- Odd values in a link to the create form or the popup no longer give a
+  server error.
+- When another plugin has already replaced the device form's page, the *IP
+  Address* section is left out with a warning in the log.
 - netbox-change-approval is only used when it is in `PLUGINS`, not merely
   installed.
 - The *IP Rules* menu entry and its *Add* button are translated.

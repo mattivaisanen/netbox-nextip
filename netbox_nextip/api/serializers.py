@@ -47,6 +47,9 @@ class IPRuleSerializer(NetBoxModelSerializer):
 
     def validate(self, data):
         data = super().validate(data)
+        if self.nested:
+            # Only a reference to an existing rule, not values to check.
+            return data
         # On a partial update, fall back to the rule's current values.
         current = self.instance
 

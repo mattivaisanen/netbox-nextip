@@ -4,8 +4,8 @@ Add the next free IP address to a device or VM in one click.
 Admins write IP rules (models.IPRule): which devices or VMs a rule is for
 (device type or cluster, region, site, location, VLAN group), the VLAN the
 address comes from, the name of the interface it goes on and how the
-address is picked. A device page with no primary IPv4 shows the address
-its rule gives, with an Add IP button. See DEVELOPER.md.
+address is picked. A device page with no primary IPv4 has an Add IP button,
+whose popup shows the address its rule gives. See DEVELOPER.md.
 """
 from netbox.plugins import PluginConfig
 
@@ -14,7 +14,7 @@ class NextIPConfig(PluginConfig):
     name = 'netbox_nextip'
     verbose_name = 'Next IP'
     description = 'Add the next free IP address to a device or VM in one click, following admin rules.'
-    version = '0.3.0'
+    version = '0.4.0'
     author = 'Matti'
     base_url = 'nextip'
     # The oldest NetBox release the tests run on.

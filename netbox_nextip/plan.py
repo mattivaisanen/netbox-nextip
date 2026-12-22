@@ -19,10 +19,10 @@ from django.utils.translation import gettext_lazy as _
 
 from dcim.choices import InterfaceModeChoices
 from ipam.choices import PrefixStatusChoices
-from ipam.models import IPRange, Prefix, VLAN
+from ipam.models import VLAN, IPRange, Prefix
 
 from . import naming
-from .allocation import check_address, suggest, Suggestion, TYPED_PROBLEMS
+from .allocation import TYPED_PROBLEMS, Suggestion, check_address, suggest
 from .models import IPRule
 
 # Why the interface can't be used.
@@ -212,13 +212,6 @@ def view_flags(plan, user):
 def is_device(obj):
     """True for a device, False for a virtual machine."""
     return obj._meta.model_name == 'device'
-
-
-def available_vlans(obj):
-    """The VLANs NetBox lets the device or VM use (by site, location, cluster and VLAN group scope)."""
-    if is_device(obj):
-        return VLAN.objects.get_for_device(obj)
-    return VLAN.objects.get_for_virtualmachine(obj)
 
 
 def available_prefixes(obj):

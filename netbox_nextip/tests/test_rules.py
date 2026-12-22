@@ -5,13 +5,13 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.management import call_command
 from django.db import connection
-from django.test import override_settings, TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from core.models import ObjectType
 from dcim.models import Device, DeviceRole, DeviceType, Interface, Manufacturer, Region, Site
 from extras.models import Tag
-from ipam.models import IPAddress, Prefix, VLAN, VLANGroup, VRF
+from ipam.models import VLAN, VRF, IPAddress, Prefix, VLANGroup
 from netbox.constants import ADVISORY_LOCK_KEYS
 from users.models import ObjectPermission
 from virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface

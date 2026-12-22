@@ -3,6 +3,22 @@
 Every field of an IP rule, and what it does. Rules are edited under
 *Plugins → IP Rules* or through `/api/plugins/nextip/rules/`.
 
+## Import and bulk edit
+
+*Import* takes CSV, JSON or YAML. A new rule needs `name`, `object_type`
+(`device` or `virtualmachine`), `vlan` (the VLAN ID) and a scope; columns
+left out get the defaults below. `vlan_group` tells apart VLANs with the
+same ID. With an `id` column, existing rules are updated and columns left
+out stay as they are.
+
+```csv
+name,object_type,region,device_types,vlan_group,vlan
+Access switches,device,north,"access-24,access-48",Management,110
+```
+
+*Edit Selected* changes every field except the name, *Applies to*, device
+types and clusters. It refuses a change that leaves a rule without a scope.
+
 ## Rule
 
 | Field | Meaning |
@@ -66,12 +82,19 @@ With `{n}` in the name, `{n}` is the lowest number from 0 that gives a name
 the device does not have yet, so every click makes a new interface. Without
 it, an interface that already has the name is used when it has no untagged
 VLAN or the rule's VLAN, and is not a trunk; one in another VLAN or a trunk
-blocks the rule (the device page says so).
+blocks the rule (the popup says so).
 
 Examples: `Vlan{vid}` gives `Vlan210` for VLAN 210, `oob{n}` gives `oob0`,
 then `oob1`.
 
 ## Address
+
+The address comes from the active IPv4 prefixes assigned to the rule's VLAN:
+
+1. Active IP ranges inside those prefixes that are not marked populated. The
+   first range with a free address gives it. When every range is full there
+   is no address.
+2. Without ranges, the prefix itself, leaving out the skipped addresses.
 
 | Field | Meaning |
 | --- | --- |
@@ -146,9 +169,9 @@ Then:
 4. **VLAN**: the VLANs the device or VM may use at that site and location,
    in that group.
 
-The popup never picks a VLAN for you, except for a VM whose picked site
-makes a rule match: then that rule's VLAN (and its group) is picked, since
-*Add IP* will use it anyway, or the VLAN of the picked existing interface.
+The VLAN starts at the matching rule's, also when the picked site of a VM
+makes a rule match, or at the VLAN of the picked existing interface.
+Otherwise you pick it.
 The VLAN group is picked when it is the only
 one offered, or the only one at the narrowest place that has any: the
 location (deepest first), then the site, site group and region (deepest
@@ -165,7 +188,7 @@ first). With two or more groups there, you pick.
    prefix's network, gateway or broadcast address. It is checked again when
    you add it; if it was taken in the meantime, nothing is added.
 
-   The list next to the field offers the addresses that exist in the VLAN
+   The list next to the field offers up to 100 of the addresses that exist in the VLAN
    (or prefix) but are not in use: status *Active* or *Reserved*, on no interface, and not the NAT
    outside address of another one (never a network, gateway or broadcast
    address, nor one in a populated range). Picking one assigns that address

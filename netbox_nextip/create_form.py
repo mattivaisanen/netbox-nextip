@@ -23,19 +23,20 @@ When the address can't be added, the object is not created either: the
 form comes back with the reason.
 """
 import copy
+import logging
 import re
 import string
 
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy as _lazy
 
 from dcim.models import InterfaceTemplate
-from ipam.models import IPAddress, VLAN
+from ipam.models import VLAN, IPAddress, Prefix
 from netbox.context import current_request
 from utilities.exceptions import AbortRequest
 from utilities.forms.fields import DynamicModelChoiceField
@@ -47,6 +48,8 @@ from .assign import assign, permissions_for
 from .models import IPRule
 from .plan import default_rule, is_device, rule_for_vlan
 
+logger = logging.getLogger(__name__)
+
 # Every field of the section; prefixed so they never clash with NetBox's own.
 FIELDS = (
     'nextip_vlan', 'nextip_interface_name', 'nextip_interface_template',
@@ -57,6 +60,9 @@ FIELDS = (
 ANSWERS = ('nextip_vlan', 'nextip_interface_template', 'nextip_ip_address', 'nextip_existing_ip')
 # check_address() problems that mean "not an address of the picked VLAN".
 NOT_IN_VLAN = ('bad-address', 'not-in-vlan')
+# NetBox's templates of the device form, which install() replaces.
+DEVICE_TEMPLATE = 'dcim/device_edit.html'
+HTMX_TEMPLATE = 'htmx/form.html'
 # The new object's fields an IP rule matches on: copied onto a probe to find the rule while the form is open.
 RULE_FIELDS = ('site', 'location', 'role', 'device_type', 'cluster')
 
@@ -152,16 +158,19 @@ class IPSectionMixin(forms.Form):
         for name in ('nextip_interface_template', 'nextip_existing_ip'):
             if self.data.get(self.add_prefix(name)):
                 self.initial[name] = self.data[self.add_prefix(name)]
-        self.suggest_from_vlan()
+        self.suggest_from_vlan(user)
 
-    def suggest_from_vlan(self):
+    def suggest_from_vlan(self, user):
         """
         With a VLAN picked: fill in the new interface's name and show the
         next free address, both as the rule for the new object will make
-        them (plan.rule_for_vlan()). Only hints; add_ip() plans again.
+        them (plan.rule_for_vlan()). Only hints; add_ip() plans again. A VLAN
+        or prefix the user may not view gives no hint.
         """
         vlan_id = self.value('nextip_vlan')
-        vlan = VLAN.objects.filter(pk=vlan_id).first() if str(vlan_id or '').isdigit() else None
+        if not str(vlan_id or '').isdecimal():
+            return
+        vlan = VLAN.objects.restrict(user, 'view').filter(pk=vlan_id).first()
         if vlan is None:
             return
         probe = self.probe()
@@ -179,6 +188,8 @@ class IPSectionMixin(forms.Form):
                 self.initial['nextip_interface_name'] = suggested
         suggestion = suggest(rule)
         if suggestion.problem:
+            return
+        if not Prefix.objects.restrict(user, 'view').filter(pk=suggestion.prefix.pk).exists():
             return
         self.nextip_suggested = suggestion.address
         typed = (self.value('nextip_ip_address') or '').strip()
@@ -206,8 +217,10 @@ class IPSectionMixin(forms.Form):
         probe = copy.copy(self.instance)
         for name in RULE_FIELDS:
             if name in self.fields:
-                value = self.value(name)
-                setattr(probe, f'{name}_id', int(value) if str(value or '').isdigit() else None)
+                value = str(self.value(name) or '')
+                # Looked up, not only set by ID: the value may name an object that does not exist.
+                picked = self.fields[name].queryset.filter(pk=value).first() if value.isdecimal() else None
+                setattr(probe, name, picked)
         return probe
 
     def template_names(self):
@@ -215,7 +228,7 @@ class IPSectionMixin(forms.Form):
         if 'device_type' not in self.fields:
             return []
         device_type = self.value('device_type')
-        if not str(device_type or '').isdigit():
+        if not str(device_type or '').isdecimal():
             return []
         return InterfaceTemplate.objects.filter(device_type_id=device_type).values_list('name', flat=True)
 
@@ -278,7 +291,7 @@ def add_ip(obj, data):
     whole create and show the reason on the form.
     """
     request = current_request.get()
-    vlan = data.get('nextip_vlan') or vlan_of_address(address_text(data))
+    vlan = data.get('nextip_vlan') or vlan_of_address(address_text(data), request.user)
     choice = {
         'vlan': vlan,
         'ip_address': address_text(data),
@@ -311,10 +324,12 @@ def add_ip(obj, data):
         raise AbortRequest(_('No IP address added: no address is free in the VLAN.'))
 
     text = _('Added {address} on {interface}.').format(address=ip.address, interface=ip.assigned_object)
+    level = messages.SUCCESS
     if getattr(ip, 'primary_held', False):
-        messages.warning(request, text + ' ' + _('Making it the primary IP is waiting for approval.'))
-    else:
-        messages.success(request, text)
+        level = messages.WARNING
+        text += ' ' + _('Making it the primary IP is waiting for approval.')
+    # NetBox may still roll the create back (its own permission check comes after this).
+    transaction.on_commit(lambda: messages.add_message(request, level, text))
 
 
 def address_text(data):
@@ -325,18 +340,21 @@ def address_text(data):
     return (data.get('nextip_ip_address') or '').strip()
 
 
-def vlan_of_address(text):
+def vlan_of_address(text, user):
     """
     The VLAN of the smallest active prefix that holds a typed address, or
     None: like the Add IP popup, a typed address with no VLAN picked brings
-    its own VLAN (assign() still checks the object may use it).
+    its own VLAN (assign() still checks the object may use it). Only VLANs
+    and prefixes the user may view count.
     """
     address = parse_address(text) if text else None
-    prefixes = containing_prefixes(address) if address else []
+    prefixes = containing_prefixes(address, user) if address else []
     smallest = [prefix for prefix in prefixes if prefix.prefix.prefixlen == prefixes[0].prefix.prefixlen]
     vlans = {prefix.vlan_id: prefix.vlan for prefix in smallest if prefix.vlan_id}
     # Several prefixes (VRFs) with different VLANs: leave it to the rule or the user.
-    return next(iter(vlans.values())) if len(vlans) == 1 else None
+    if len(vlans) != 1:
+        return None
+    return VLAN.objects.restrict(user, 'view').filter(pk__in=vlans).first()
 
 
 def reason(error):
@@ -373,19 +391,32 @@ class VirtualMachineSection:
 
 
 def install():
-    """Put the section into NetBox's device and VM edit views (create only, see IPSectionMixin)."""
+    """
+    Put the section into NetBox's device and VM edit views (create only, see
+    IPSectionMixin). Steps aside for the device form, with a warning in the
+    log, when its templates are not the ones this plugin extends: NetBox
+    changed them, or another plugin replaced them first.
+    """
     from dcim.views import DeviceEditView
     from virtualization.views import VirtualMachineEditView
 
-    if getattr(DeviceEditView, '_nextip', False):
+    if getattr(VirtualMachineEditView, '_nextip', False):
+        return
+    vm_form = VirtualMachineEditView.form
+    VirtualMachineEditView.form = type(
+        vm_form.__name__, (VirtualMachineSection, IPSectionMixin, vm_form), {'__module__': __name__},
+    )
+    VirtualMachineEditView._nextip = True
+
+    found = (DeviceEditView.template_name, DeviceEditView.htmx_template_name)
+    if found != (DEVICE_TEMPLATE, HTMX_TEMPLATE):
+        logger.warning(
+            'The device form has no IP Address section: its templates are %s, not the expected ones. '
+            'Add IP on the device page still works.', ', '.join(map(str, found)),
+        )
         return
     DeviceEditView.form = with_ip_section(DeviceEditView.form)
     # dcim/device_edit.html lists its fields by hand; this one adds the section to it.
     DeviceEditView.template_name = 'netbox_nextip/device_edit.html'
     # Picking the VLAN redraws the section with htmx; NetBox's generic partial can't draw the device form.
     DeviceEditView.htmx_template_name = 'netbox_nextip/device_edit_htmx.html'
-    vm_form = VirtualMachineEditView.form
-    VirtualMachineEditView.form = type(
-        vm_form.__name__, (VirtualMachineSection, IPSectionMixin, vm_form), {'__module__': __name__},
-    )
-    DeviceEditView._nextip = VirtualMachineEditView._nextip = True
